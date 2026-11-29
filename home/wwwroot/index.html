@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Net Labs Home</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<main id="gate" class="gate" hidden>
+  <div class="card gate-card">
+    <div class="brand"><img src="/icon.svg" alt="" width="40" height="40"><h1>Net Labs Home</h1></div>
+
+    <form id="setup" hidden>
+      <p class="lead">Set the password that guards this filter. You'll sign in with it from any device at home.</p>
+      <label id="code-row">Setup code
+        <input id="code" name="code" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX">
+        <small>It is in the server's log: <code>journalctl -u netlabs-home</code>, or <code>docker logs netlabs-home</code>.</small>
+      </label>
+      <label>Password
+        <input id="setup-password" type="password" autocomplete="new-password" minlength="8" required>
+        <small>8 characters or more.</small>
+      </label>
+      <p class="error" id="setup-error" role="alert"></p>
+      <button class="primary" type="submit">Set the password</button>
+    </form>
+
+    <form id="login" hidden>
+      <label>Password
+        <input id="login-password" type="password" autocomplete="current-password" required>
+      </label>
+      <p class="error" id="login-error" role="alert"></p>
+      <button class="primary" type="submit">Sign in</button>
+    </form>
+  </div>
+</main>
+
+<div id="app" class="shell" hidden>
+  <nav class="sidebar" aria-label="Pages">
+    <div class="brand"><img src="/icon.svg" alt="" width="32" height="32"><span>Net Labs Home</span></div>
+    <a href="#dashboard" data-page="dashboard">Dashboard</a>
+    <a href="#filters" data-page="filters">Filters</a>
+    <a href="#log" data-page="log">Query log</a>
+    <a href="#clients" data-page="clients">Clients</a>
+    <a href="#settings" data-page="settings">Settings</a>
+    <div class="grow"></div>
+    <button id="logout" class="link">Sign out</button>
+  </nav>
+
+  <main class="pages">
+    <section id="page-dashboard" data-title="Dashboard">
+      <div class="head">
+        <h2>Dashboard</h2>
+        <div class="segments" role="radiogroup" aria-label="Period">
+          <button role="radio" data-days="1" aria-checked="true">Today</button>
+          <button role="radio" data-days="7" aria-checked="false">7 days</button>
+          <button role="radio" data-days="30" aria-checked="false">30 days</button>
+        </div>
+      </div>
+      <p id="dns-state" class="state" role="status"></p>
+      <div class="row pause">
+        <label class="sr" for="pause-for">Pause blocking for</label>
+        <select id="pause-for">
+          <option value="5">5 minutes</option><option value="30">30 minutes</option><option value="60" selected>1 hour</option>
+          <option value="480">8 hours</option><option value="">Until I turn it back on</option>
+        </select>
+        <button id="pause">Pause blocking</button>
+        <button id="resume" class="primary" hidden>Turn blocking back on</button>
+      </div>
+      <div class="tiles">
+        <div class="card tile"><span>Queries</span><b id="t-queries">…</b></div>
+        <div class="card tile"><span>Blocked</span><b id="t-blocked">…</b><small id="t-share"></small></div>
+        <div class="card tile"><span>Average time to answer</span><b id="t-ms">…</b></div>
+        <div class="card tile"><span>Rules in use</span><b id="t-rules">…</b></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h3>Most blocked</h3><ol id="top-blocked" class="bars"></ol></div>
+        <div class="card"><h3>Most asked</h3><ol id="top-queried" class="bars"></ol></div>
+        <div class="card"><h3>Blocked by list</h3><ol id="by-list" class="bars"></ol></div>
+        <div class="card"><h3>This server</h3>
+          <dl class="facts"><dt>Version</dt><dd id="version">…</dd><dt>Running since</dt><dd id="since">…</dd>
+            <dt>Upstream</dt><dd id="upstream">…</dd><dt>From the cache</dt><dd id="cache">…</dd>
+            <dt>Answers on</dt><dd id="listening">…</dd></dl>
+        </div>
+      </div>
+    </section>
+
+    <section id="page-filters" data-title="Filters" hidden>
+      <div class="head">
+        <h2>Filters</h2>
+        <button id="update-all">Update all</button>
+      </div>
+      <p id="lists-state" class="state" role="status"></p>
+      <div class="card">
+        <h3>Filter lists</h3>
+        <table class="table" aria-label="Filter lists">
+          <thead><tr><th scope="col">On</th><th scope="col">List</th><th scope="col" class="num">Rules</th><th scope="col">Updated</th><th scope="col"><span class="sr">Remove</span></th></tr></thead>
+          <tbody id="lists"></tbody>
+        </table>
+        <form id="add-form" class="add">
+          <label>Add lists
+            <textarea id="add-sources" rows="3" spellcheck="false" placeholder="https://example.com/list.txt, https://example.org/hosts"></textarea>
+            <small>Paste as many addresses as you like, one per line or separated by commas. Each list is named from its own title.</small>
+          </label>
+          <p class="error" id="add-error" role="alert"></p>
+          <p class="ok" id="add-ok" role="status"></p>
+          <button class="primary" type="submit">Add</button>
+        </form>
+      </div>
+      <div class="grid2">
+        <form class="card" id="rules-form">
+          <h3>Custom rules</h3>
+          <label><span class="sr">Custom rules</span>
+            <textarea id="rules" rows="8" spellcheck="false" placeholder="||ads.example.com^&#10;@@||allowed.example.org^"></textarea>
+            <small>AdGuard's syntax: <code>||name^</code> blocks a name and its subdomains, <code>@@||name^</code> never blocks it. They decide before any list.</small>
+          </label>
+          <p class="error" id="rules-error" role="alert"></p>
+          <p class="ok" id="rules-ok" role="status"></p>
+          <button class="primary" type="submit">Save the rules</button>
+        </form>
+        <form class="card" id="upstream-form">
+          <h3>Upstream DNS servers</h3>
+          <label>Servers, one per line
+            <textarea id="upstream-servers" rows="4" spellcheck="false" placeholder="https://1.1.1.1/dns-query&#10;tls://dns.quad9.net&#10;9.9.9.9"></textarea>
+            <small>Asked for every name the lists don't block, in order; the next one when a server doesn't answer.
+              <code>https://…</code> (DNS over HTTPS) and <code>tls://…</code> (DNS over TLS) are encrypted: your internet provider doesn't see the names.
+              A plain address like <code>9.9.9.9</code> isn't. An encrypted server's own address is asked of Quad9 and Cloudflare.</small>
+          </label>
+          <p class="error" id="upstream-error" role="alert"></p>
+          <p class="ok" id="upstream-ok" role="status"></p>
+          <button class="primary" type="submit">Use them</button>
+        </form>
+        <form class="card" id="records-form">
+          <h3>Local records</h3>
+          <label><span class="sr">Local records</span>
+            <textarea id="records" rows="6" spellcheck="false" placeholder="192.168.1.10 nas.home&#10;192.168.1.20 printer.home printer&#10;nas.home files.home"></textarea>
+            <small>Names this filter answers itself, as in a hosts file: an address, then its names. For the devices at home that have no name on the internet.
+              A name first, then other names, makes those its aliases (CNAME): <code>nas.home files.home</code>, or <code>example.com shop.home</code>.</small>
+          </label>
+          <p class="error" id="records-error" role="alert"></p>
+          <p class="ok" id="records-ok" role="status"></p>
+          <button class="primary" type="submit">Save the records</button>
+        </form>
+      </div>
+    </section>
+
+    <section id="page-log" data-title="Query log" hidden>
+      <div class="head">
+        <h2>Query log</h2>
+        <button id="log-refresh">Refresh</button>
+      </div>
+      <div class="row filters">
+        <input id="log-search" type="search" placeholder="Search names" aria-label="Search names">
+        <label class="check"><input id="log-blocked" type="checkbox"> Blocked only</label>
+        <span id="log-client" class="chip" hidden></span>
+        <span class="grow"></span>
+        <label class="inline">Keep the log
+          <select id="log-days">
+            <option value="0">only the last 1,000 queries</option><option value="1">1 day</option><option value="7">7 days</option>
+            <option value="30">30 days</option><option value="90">90 days</option>
+          </select>
+        </label>
+        <button id="log-clear">Clear the log</button>
+      </div>
+      <p class="error" id="log-error" role="alert"></p>
+      <div class="card flush">
+        <table class="table" aria-label="Query log">
+          <thead><tr><th scope="col">Time</th><th scope="col">Device</th><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Answer</th><th scope="col" class="num">ms</th><th scope="col"><span class="sr">Action</span></th></tr></thead>
+          <tbody id="log"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="page-clients" data-title="Clients" hidden>
+      <h2>Clients</h2>
+      <p class="muted">The devices that asked since Net Labs Home started, named as your router knows them or as you name them here. Pick one to see its queries.</p>
+      <div class="card flush">
+        <table class="table" aria-label="Clients">
+          <thead><tr><th scope="col">Device</th><th scope="col">Address</th><th scope="col" class="num">Queries</th><th scope="col" class="num">Blocked</th><th scope="col">Last asked</th><th scope="col"><span class="sr">Rename</span></th></tr></thead>
+          <tbody id="clients"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="page-settings" data-title="Settings" hidden>
+      <h2>Settings</h2>
+      <form class="card" id="password-form">
+        <h3>Password</h3>
+        <label>Current password <input id="pw-current" type="password" autocomplete="current-password" required></label>
+        <label>New password <input id="pw-new" type="password" autocomplete="new-password" minlength="8" required></label>
+        <p class="error" id="pw-error" role="alert"></p>
+        <p class="ok" id="pw-ok" role="status"></p>
+        <button class="primary" type="submit">Change the password</button>
+      </form>
+
+      <div class="card">
+        <h3>Keys for Net Labs</h3>
+        <p class="muted">Net Labs, on Windows or Linux, manages this filter from its own window with a key. Make one for each PC, paste it there, and remove it here to take that PC's access away.</p>
+        <form id="key-form" class="row">
+          <input id="key-name" placeholder="The PC it is for" maxlength="60" required aria-label="Name of the new key">
+          <button class="primary" type="submit">Make a key</button>
+        </form>
+        <p class="error" id="key-error" role="alert"></p>
+        <div id="key-new" class="key-new" hidden>
+          <p>Copy it now: it is shown only this once.</p>
+          <code id="key-value"></code>
+        </div>
+        <ul id="keys" class="list"></ul>
+      </div>
+
+      <div class="card">
+        <h3>Backup</h3>
+        <p class="muted">The lists, custom rules, local records, upstream servers, device names and the log's days, in one file.
+          The password and the keys aren't in it: a restore keeps this server's.</p>
+        <div class="row">
+          <a class="button" href="/api/v1/backup" download>Download a backup</a>
+          <button id="restore">Restore from a backup…</button>
+          <input id="restore-file" type="file" accept=".json,application/json" hidden>
+        </div>
+        <p class="error" id="restore-error" role="alert"></p>
+        <p class="ok" id="restore-ok" role="status"></p>
+      </div>
+    </section>
+
+    <footer class="footer">Manage it from your PC too, with <a href="https://protagonistlabs.app/netlabs/" target="_blank" rel="noopener">Net Labs</a>.</footer>
+  </main>
+</div>
+</body>
+</html>

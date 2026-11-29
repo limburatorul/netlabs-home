@@ -1,0 +1,377 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace NetLabs;
+
+/// <summary>
+/// DNS blocking rules in the formats AdGuard Home reads, built once and then only read (the DNS server swaps in a new
+/// set when lists change, so lookups never take a lock).
+///
+///   ||example.com^         example.com and every subdomain          @@||example.com^   never block these (wins)
+///   |example.com^          example.com only                          0.0.0.0 example.com   hosts file: that name only
+///   example.com            that name only (domains-only lists)       ||ad*.example.com^, *ads*, /regex/   patterns
+///   ! comment   # comment
+///
+/// Rules with $modifiers ($client, $dnsrewrite, $badfilter…) are skipped rather than half-applied, and counted.
+/// </summary>
+public sealed class Rules
+{
+    // name → the list that holds the rule, so the query log can say who blocked it
+    readonly Dictionary<string, string> blockExact = new(), blockTree = new(), allowExact = new(), allowTree = new();
+    readonly List<(Regex Re, string List, bool Allow)> patterns = [];
+    static readonly TimeSpan RegexBudget = TimeSpan.FromMilliseconds(20);
+
+    public int Count { get; private set; }
+    public int Skipped { get; private set; }
+    int seen;   // rules read, those an earlier list already had included
+
+    /// <summary>
+    /// Adds every rule in a list's text. Returns how many rules the list has, and how many of them are new: a rule an
+    /// earlier list already has stays that list's (the query log names the first list that blocks a name).
+    /// </summary>
+    public (int Rules, int New) Add(string text, string list)
+    {
+        int before = Count, seenBefore = seen;
+        foreach (string raw in text.Split('\n')) AddLine(raw.Trim(), list);
+        return (seen - seenBefore, Count - before);
+    }
+
+    void AddLine(string line, string list)
+    {
+        if (line.Length == 0 || line[0] is '!' or '#' or '[') return;   // comments, and "[Adblock Plus 2.0]" headers
+        if (line.Contains("##") || line.Contains("#@#") || line.Contains("#?#") || line.Contains("#$#")) { Skipped++; return; }   // browser cosmetic rules
+
+        bool allow = line.StartsWith("@@", StringComparison.Ordinal);
+        if (allow) line = line[2..];
+
+        // /regex/ — before looking for $, which a regex may end with
+        if (line.Length > 2 && line[0] == '/' && line.LastIndexOf('/') is var end and > 0)
+        {
+            if (end != line.Length - 1) { Skipped++; return; }   // a regex with modifiers
+            try { patterns.Add((new Regex(line[1..end], RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexBudget), list, allow)); Count++; seen++; }
+            catch (ArgumentException) { Skipped++; }
+            return;
+        }
+        if (line.Contains('$')) { Skipped++; return; }
+
+        // hosts file: "0.0.0.0 a.com b.com  # comment"
+        string[] parts = line.Split((char[])[' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length > 1 && IPAddress.TryParse(parts[0], out var ip))
+        {
+            // Anything else than a sink address is a rewrite to that address, which this filter doesn't do.
+            if (!(ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any) || IPAddress.IsLoopback(ip))) { Skipped++; return; }
+            foreach (string host in parts.Skip(1).TakeWhile(p => p[0] != '#'))
+                // "127.0.0.1 localhost" and friends: names without a dot are the machine itself, never block them.
+                if (host.Contains('.') && IsDomain(host)) Put(allow ? allowExact : blockExact, host, list);
+            return;
+        }
+        if (parts.Length != 1) { Skipped++; return; }
+
+        bool tree = line.StartsWith("||", StringComparison.Ordinal), anchored = !tree && line.StartsWith('|');
+        string body = tree ? line[2..] : anchored ? line[1..] : line;
+        bool endsAtName = body.EndsWith('^') || body.EndsWith('|');
+        if (endsAtName) body = body[..^1].TrimEnd('^');
+
+        if (IsDomain(body) && (tree || anchored || !line.EndsWith('^')))
+        {
+            // ||a.com and ||a.com^ cover the subdomains; |a.com^ and a bare a.com are that name only
+            Put(tree ? (allow ? allowTree : blockTree) : (allow ? allowExact : blockExact), body, list);
+            return;
+        }
+        if (body.Length == 0 || body.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or '*'))) { Skipped++; return; }
+
+        // A pattern: * is anything; || starts at a label, | at the name's start; ^ or | at the end ends the name.
+        string re = (tree ? @"(?:^|\.)" : anchored ? "^" : "") + Regex.Escape(body).Replace(@"\*", ".*") + (endsAtName ? "$" : "");
+        patterns.Add((new Regex(re, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexBudget), list, allow));
+        Count++;
+        seen++;
+    }
+
+    void Put(Dictionary<string, string> set, string host, string list)
+    {
+        string key = host.ToLowerInvariant();
+        if (set.TryAdd(key, list)) { Count++; seen++; }
+        else if (set[key] != list) seen++;   // an earlier list's rule this one has too; a repeat within one list counts once
+    }
+
+    static bool IsDomain(string s) =>
+        s.Length is > 0 and <= 253 && s[0] != '.' && s[^1] != '.' && !s.Contains("..")
+        && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_');
+
+    /// <summary>The list that blocks this name, or null when it may be resolved.</summary>
+    public string? Blocker(string name)
+    {
+        name = name.TrimEnd('.').ToLowerInvariant();
+        if (Find(name, allowExact, allowTree) is not null || Pattern(name, allow: true) is not null) return null;
+        return Find(name, blockExact, blockTree) ?? Pattern(name, allow: false);
+    }
+
+    static string? Find(string name, Dictionary<string, string> exact, Dictionary<string, string> tree)
+    {
+        if (exact.TryGetValue(name, out var list)) return list;
+        for (string s = name; ; )
+        {
+            if (tree.TryGetValue(s, out list)) return list;
+            int dot = s.IndexOf('.');
+            if (dot < 0) return null;
+            s = s[(dot + 1)..];
+        }
+    }
+
+    string? Pattern(string name, bool allow)
+    {
+        foreach (var (re, list, a) in patterns)
+        {
+            if (a != allow) continue;
+            try { if (re.IsMatch(name)) return list; }
+            catch (RegexMatchTimeoutException) { }   // a list's regex that runs away matches nothing
+        }
+        return null;
+    }
+}
+
+/// <summary>The bits of a DNS message the filter needs: the question, and an answer that sends a blocked name nowhere.</summary>
+public static class DnsPacket
+{
+    public const ushort A = 1, AAAA = 28;
+
+    /// <summary>Reads the one question of a query. False for anything that isn't a plain one-question query.</summary>
+    public static bool TryReadQuestion(ReadOnlySpan<byte> m, out string name, out ushort type, out int end)
+    {
+        name = ""; type = 0; end = 0;
+        if (m.Length < 12 || (m[2] & 0x80) != 0 || BinaryPrimitives.ReadUInt16BigEndian(m[4..]) != 1) return false;
+        var sb = new StringBuilder();
+        int at = 12;
+        while (true)
+        {
+            if (at >= m.Length) return false;
+            int len = m[at++];
+            if (len == 0) break;
+            if (len > 63 || at + len > m.Length || sb.Length + len > 253) return false;   // also refuses compression pointers
+            if (sb.Length > 0) sb.Append('.');
+            foreach (byte b in m.Slice(at, len)) sb.Append((char)b);
+            at += len;
+        }
+        if (at + 4 > m.Length) return false;
+        type = BinaryPrimitives.ReadUInt16BigEndian(m[at..]);
+        end = at + 4;
+        name = sb.ToString();
+        return true;
+    }
+
+    /// <summary>
+    /// The answer for a blocked name, the way AdGuard Home gives it: 0.0.0.0 for A, :: for AAAA, an empty answer for
+    /// other types, a 10-second TTL so an unblocked name comes back quickly.
+    /// </summary>
+    public static byte[] Blocked(ReadOnlySpan<byte> query, int questionEnd, ushort type) =>
+        WithAddresses(query, questionEnd, type, [IPAddress.Any, IPAddress.IPv6Any], 10);
+
+    /// <summary>
+    /// An answer with the addresses given that fit the type asked (IPv4 for A, IPv6 for AAAA); none, with no error, for
+    /// another type or when none fits: the name exists, without records of that kind.
+    /// </summary>
+    public static byte[] WithAddresses(ReadOnlySpan<byte> query, int questionEnd, ushort type, IReadOnlyList<IPAddress> addresses, uint ttl)
+    {
+        var family = type switch { A => AddressFamily.InterNetwork, AAAA => AddressFamily.InterNetworkV6, _ => (AddressFamily?)null };
+        var fit = addresses.Where(a => a.AddressFamily == family).ToList();
+        int size = type == A ? 4 : 16;
+        int opt = OptOf(query, questionEnd);
+        var r = new byte[questionEnd + fit.Count * (12 + size) + (opt >= 0 ? OptSize : 0)];
+        query[..questionEnd].CopyTo(r);
+        r[2] = (byte)(0x80 | (query[2] & 0x79));   // response; keep the opcode and "recursion desired"
+        r[3] = 0x80;                                 // recursion available, no error
+        BinaryPrimitives.WriteUInt16BigEndian(r.AsSpan(6), (ushort)fit.Count);
+        r.AsSpan(8, 4).Clear();                      // no authority, no additional (yet)
+        for (int i = 0; i < fit.Count; i++)
+        {
+            var a = r.AsSpan(questionEnd + i * (12 + size));
+            BinaryPrimitives.WriteUInt16BigEndian(a, 0xC00C);   // the name: a pointer to the question's
+            BinaryPrimitives.WriteUInt16BigEndian(a[2..], type);
+            BinaryPrimitives.WriteUInt16BigEndian(a[4..], 1);    // class IN
+            BinaryPrimitives.WriteUInt32BigEndian(a[6..], ttl);
+            BinaryPrimitives.WriteUInt16BigEndian(a[10..], (ushort)size);
+            fit[i].TryWriteBytes(a[12..], out _);
+        }
+        if (opt >= 0) WriteOpt(query, opt, r);
+        return r;
+    }
+
+    /// <summary>
+    /// An answer of the header (and the question, when there is one) with an error: FormErr 1, ServFail 2, NotImp 4,
+    /// Refused 5. questionEnd is 12 when there is no question to give back.
+    /// </summary>
+    public static byte[] Error(ReadOnlySpan<byte> query, int questionEnd, byte rcode)
+    {
+        int opt = questionEnd > 12 ? OptOf(query, questionEnd) : -1;
+        var r = new byte[questionEnd + (opt >= 0 ? OptSize : 0)];
+        query[..questionEnd].CopyTo(r);
+        r[2] = (byte)(0x80 | (query[2] & 0x79));
+        r[3] = (byte)(0x80 | rcode);
+        BinaryPrimitives.WriteUInt16BigEndian(r.AsSpan(4), (ushort)(questionEnd > 12 ? 1 : 0));
+        r.AsSpan(6, 6).Clear();
+        if (opt >= 0) WriteOpt(query, opt, r);
+        return r;
+    }
+
+    public const byte FormErr = 1, ServFail = 2, NxDomain = 3, NotImp = 4, Refused = 5;
+    const int OptSize = 11;
+
+    /// <summary>
+    /// An empty answer with the "truncated" bit: what a server gives over UDP when the answer is bigger than the client
+    /// takes, so it asks again over TCP.
+    /// </summary>
+    public static byte[] Truncated(ReadOnlySpan<byte> query, int questionEnd)
+    {
+        var r = Error(query, questionEnd, 0);
+        r[2] |= 0x02;
+        return r;
+    }
+
+    /// <summary>The biggest UDP answer the client takes: what its EDNS record says (512 at least), else 512.</summary>
+    public static int UdpSize(ReadOnlySpan<byte> query, int questionEnd) =>
+        OptOf(query, questionEnd) is int opt and >= 0 ? Math.Max(512, (int)BinaryPrimitives.ReadUInt16BigEndian(query[(opt + 3)..])) : 512;
+
+    /// <summary>The DNSSEC OK bit of the query's EDNS record, and whether it has one at all.</summary>
+    public static (bool HasOpt, bool Dnssec) Edns(ReadOnlySpan<byte> query, int questionEnd) =>
+        OptOf(query, questionEnd) is int opt and >= 0 ? (true, (query[opt + 7] & 0x80) != 0) : (false, false);
+
+    /// <summary>A query for one name, with "recursion desired" and a random ID (Net Labs Home asks for its upstream's address).</summary>
+    public static byte[] Query(string name, ushort type)
+    {
+        var n = Name(name);
+        var q = new byte[12 + n.Length + 4];
+        RandomNumberGenerator.Fill(q.AsSpan(0, 2));
+        q[2] = 0x01;   // recursion desired
+        q[5] = 1;      // one question
+        n.CopyTo(q, 12);
+        BinaryPrimitives.WriteUInt16BigEndian(q.AsSpan(12 + n.Length), type);
+        BinaryPrimitives.WriteUInt16BigEndian(q.AsSpan(14 + n.Length), 1);   // class IN
+        return q;
+    }
+
+    /// <summary>A name as DNS writes it: each label after its length, then a 0.</summary>
+    static byte[] Name(string name)
+    {
+        var labels = name.TrimEnd('.').Split('.');
+        var b = new byte[labels.Sum(l => l.Length + 1) + 1];
+        int at = 0;
+        foreach (var l in labels)
+        {
+            if (l.Length is 0 or > 63) throw new FormatException($"{name} isn't a name.");
+            b[at++] = (byte)l.Length;
+            foreach (char c in l) b[at++] = (byte)c;
+        }
+        return b;
+    }
+
+    /// <summary>
+    /// The answer for an alias (a CNAME among Net Labs Home's local records): the CNAME to the target, then the target's
+    /// addresses taken from its own answer, under the target's name; its "no such name" kept. Records of other types
+    /// aren't copied (their data can hold compressed names): the CNAME alone answers them.
+    /// </summary>
+    public static byte[] WithAlias(ReadOnlySpan<byte> query, int questionEnd, string target, ReadOnlySpan<byte> targetAnswer, uint ttl)
+    {
+        var copied = (Records(targetAnswer) ?? []).Where(r => r.Section == 0 && r.Type is A or AAAA).ToList();
+        var name = Name(target);
+        int opt = OptOf(query, questionEnd);
+        var m = new byte[questionEnd + 12 + name.Length + copied.Sum(r => 12 + r.DataLength) + (opt >= 0 ? OptSize : 0)];
+        query[..questionEnd].CopyTo(m);
+        m[2] = (byte)(0x80 | (query[2] & 0x79));
+        m[3] = (byte)(0x80 | ((targetAnswer[3] & 0x0F) == NxDomain ? NxDomain : 0));
+        BinaryPrimitives.WriteUInt16BigEndian(m.AsSpan(6), (ushort)(1 + copied.Count));
+        m.AsSpan(8, 4).Clear();
+        int at = questionEnd;
+        WriteRecord(m, ref at, 0xC00C, 5, ttl, name);                    // the question's name, CNAME, the target
+        ushort targetAt = (ushort)(0xC000 | (questionEnd + 12));           // a pointer to the target just written
+        foreach (var r in copied)
+            WriteRecord(m, ref at, targetAt, r.Type, BinaryPrimitives.ReadUInt32BigEndian(targetAnswer[r.TtlAt..]), targetAnswer.Slice(r.DataAt, r.DataLength));
+        if (opt >= 0) WriteOpt(query, opt, m);
+        return m;
+    }
+
+    static void WriteRecord(byte[] m, ref int at, ushort namePointer, ushort type, uint ttl, ReadOnlySpan<byte> data)
+    {
+        var r = m.AsSpan(at);
+        BinaryPrimitives.WriteUInt16BigEndian(r, namePointer);
+        BinaryPrimitives.WriteUInt16BigEndian(r[2..], type);
+        BinaryPrimitives.WriteUInt16BigEndian(r[4..], 1);   // class IN
+        BinaryPrimitives.WriteUInt32BigEndian(r[6..], ttl);
+        BinaryPrimitives.WriteUInt16BigEndian(r[10..], (ushort)data.Length);
+        data.CopyTo(r[12..]);
+        at += 12 + data.Length;
+    }
+
+    /// <param name="Section">0 answer, 1 authority, 2 additional.</param>
+    public readonly record struct Record(ushort Type, int TtlAt, int DataAt, int DataLength, int Section);
+
+    /// <summary>Every record of a message after its questions, or null when it is malformed.</summary>
+    public static List<Record>? Records(ReadOnlySpan<byte> m)
+    {
+        if (m.Length < 12) return null;
+        int questions = BinaryPrimitives.ReadUInt16BigEndian(m[4..]), at = 12;
+        int[] counts = [BinaryPrimitives.ReadUInt16BigEndian(m[6..]), BinaryPrimitives.ReadUInt16BigEndian(m[8..]), BinaryPrimitives.ReadUInt16BigEndian(m[10..])];
+        for (int i = 0; i < questions; i++)
+        {
+            if (!SkipName(m, ref at) || at + 4 > m.Length) return null;
+            at += 4;
+        }
+        var records = new List<Record>(counts.Sum());
+        for (int section = 0; section < 3; section++)
+            for (int i = 0; i < counts[section]; i++)
+            {
+                if (!SkipName(m, ref at) || at + 10 > m.Length) return null;
+                int length = BinaryPrimitives.ReadUInt16BigEndian(m[(at + 8)..]);
+                if (at + 10 + length > m.Length) return null;
+                records.Add(new(BinaryPrimitives.ReadUInt16BigEndian(m[at..]), at + 4, at + 10, length, section));
+                at += 10 + length;
+            }
+        return records;
+    }
+
+    static bool SkipName(ReadOnlySpan<byte> m, ref int at)
+    {
+        while (at < m.Length)
+        {
+            int len = m[at];
+            if (len == 0) { at++; return true; }
+            if ((len & 0xC0) == 0xC0) { at += 2; return at <= m.Length; }   // a pointer ends the name
+            if (len > 63) return false;
+            at += 1 + len;
+        }
+        return false;
+    }
+
+    /// <summary>Where the query's EDNS record (OPT) starts, right after its question, or -1 when it has none.</summary>
+    static int OptOf(ReadOnlySpan<byte> query, int questionEnd)
+    {
+        if (query.Length < questionEnd + OptSize || BinaryPrimitives.ReadUInt16BigEndian(query[10..]) == 0) return -1;
+        if (BinaryPrimitives.ReadUInt16BigEndian(query[6..]) != 0 || BinaryPrimitives.ReadUInt16BigEndian(query[8..]) != 0) return -1;
+        return query[questionEnd] == 0 && BinaryPrimitives.ReadUInt16BigEndian(query[(questionEnd + 1)..]) == 41 ? questionEnd : -1;
+    }
+
+    /// <summary>
+    /// An OPT record at the end of the answer, as RFC 6891 asks of a server that got one: 1232-byte UDP size, version 0,
+    /// the query's DNSSEC OK bit, no options. Counted as the answer's one additional record.
+    /// </summary>
+    static void WriteOpt(ReadOnlySpan<byte> query, int opt, byte[] r)
+    {
+        var o = r.AsSpan(r.Length - OptSize);
+        o[0] = 0;                                                // the root name
+        BinaryPrimitives.WriteUInt16BigEndian(o[1..], 41);       // OPT
+        BinaryPrimitives.WriteUInt16BigEndian(o[3..], 1232);     // the UDP size this server takes
+        o[5] = 0; o[6] = 0;                                      // extended RCODE, version 0
+        o[7] = (byte)(query[opt + 7] & 0x80); o[8] = 0;          // DO as asked
+        BinaryPrimitives.WriteUInt16BigEndian(o[9..], 0);        // no options
+        BinaryPrimitives.WriteUInt16BigEndian(r.AsSpan(10), 1);
+    }
+
+    public static string TypeName(ushort type) => type switch
+    {
+        1 => "A", 28 => "AAAA", 5 => "CNAME", 15 => "MX", 16 => "TXT", 2 => "NS", 6 => "SOA", 12 => "PTR", 33 => "SRV",
+        64 => "SVCB", 65 => "HTTPS", _ => type.ToString(),
+    };
+}

@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- Net Labs Home: the free DNS filter for a whole home network (GPL-3.0). One process: the web interface and its
+       JSON API (ASP.NET Core, part of the shared framework: no NuGet package), and, next, the DNS service built on
+       Net Labs' engine files, linked from src/NetLabs as File Labs links its engine. Published self-contained and
+       single-file for linux-x64 and linux-arm64; see packaging/. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>netlabs-home</AssemblyName>
+    <RootNamespace>NetLabsHome</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- a small server on a Raspberry Pi as much as on a PC: workstation GC keeps the memory down -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <!-- the single-file bundle compressed: about half the size on disk, a little slower to start -->
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- the interface is served from inside the binary (Program.cs), not by the web SDK's static assets -->
+    <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
+    <!-- the builds and the packaging scripts live beside the project: not part of it -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);dist/**;packaging/**</DefaultItemExcludes>
+    <Version>1.0.0</Version>
+    <Product>Net Labs Home</Product>
+    <Company>Protagonist Labs</Company>
+    <Copyright>Copyright (c) 2026 Protagonist Labs</Copyright>
+    <Description>A DNS filter for every device on the home network</Description>
+  </PropertyGroup>
+
+  <!-- The GC compacts sooner when it would otherwise grow: rebuilding 700k rules peaked at 425 MB, 362 MB with this
+       (measured on the Ubuntu VM), the memory after it the same. For a Raspberry Pi's 512 MB. -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
+  </ItemGroup>
+
+  <!-- Net Labs' DNS engine, linked, not copied: one fix serves both apps. Engine.cs gives it the server's folder. -->
+  <ItemGroup>
+    <Compile Include="..\src\NetLabs\Rules.cs" Link="Engine\Rules.cs" />
+    <Compile Include="..\src\NetLabs\DnsServer.cs" Link="Engine\DnsServer.cs" />
+    <Compile Include="..\src\NetLabs\DnsStats.cs" Link="Engine\DnsStats.cs" />
+    <Compile Include="..\src\NetLabs\FilterList.cs" Link="Engine\FilterList.cs" />
+    <Compile Include="..\src\NetLabs\Upstream.cs" Link="Engine\Upstream.cs" />
+    <Compile Include="..\src\NetLabs\DnsCache.cs" Link="Engine\DnsCache.cs" />
+  </ItemGroup>
+
+  <!-- The interface is four files inside the binary, served by Program.cs: nothing to install beside it. -->
+  <ItemGroup>
+    <Content Remove="wwwroot\**" />
+    <EmbeddedResource Include="wwwroot\*" LogicalName="www/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

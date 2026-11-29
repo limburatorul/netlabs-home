@@ -1,0 +1,45 @@
+[Unit]
+Description=Net Labs Home, a DNS filter for the home network
+Documentation=https://protagonistlabs.app/netlabs-home/
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/opt/netlabs-home/netlabs-home
+Restart=on-failure
+RestartSec=5
+
+# No root: a user of its own made at start (DynamicUser), its data in /var/lib/netlabs-home (STATE_DIRECTORY), and of
+# root's powers only the one to open port 53.
+DynamicUser=yes
+StateDirectory=netlabs-home
+StateDirectoryMode=0700
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+
+# What it can't see or change. (No MemoryDenyWriteExecute: .NET compiles code at run time. No ProcSubset=pid: the
+# neighbour table in /proc/net names the devices.)
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
