@@ -16,13 +16,17 @@ namespace NetLabs;
 ///   example.com            that name only (domains-only lists)       ||ad*.example.com^, *ads*, /regex/   patterns
 ///   ! comment   # comment
 ///
-/// Rules with $modifiers ($client, $dnsrewrite, $badfilter…) are skipped rather than half-applied, and counted.
+///   ||example.com^$important     blocks even where a plain @@ rule allows; @@||example.com^$important wins over all
+///
+/// Rules with other $modifiers ($client, $dnsrewrite, $badfilter…) are skipped rather than half-applied, and counted.
 /// </summary>
 public sealed class Rules
 {
     // name → the list that holds the rule, so the query log can say who blocked it
     readonly Dictionary<string, string> blockExact = new(), blockTree = new(), allowExact = new(), allowTree = new();
-    readonly List<(Regex Re, string List, bool Allow)> patterns = [];
+    // the same four for rules marked $important, which decide before the plain ones
+    readonly Dictionary<string, string> blockExactNow = new(), blockTreeNow = new(), allowExactNow = new(), allowTreeNow = new();
+    readonly List<(Regex Re, string List, bool Allow, bool Important)> patterns = [];
     static readonly TimeSpan RegexBudget = TimeSpan.FromMilliseconds(20);
 
     public int Count { get; private set; }
@@ -47,12 +51,15 @@ public sealed class Rules
 
         bool allow = line.StartsWith("@@", StringComparison.Ordinal);
         if (allow) line = line[2..];
+        // $important alone is read; with any other modifier beside it the rule is skipped below, like the rest
+        bool important = line.EndsWith("$important", StringComparison.OrdinalIgnoreCase);
+        if (important) line = line[..^"$important".Length];
 
         // /regex/ — before looking for $, which a regex may end with
         if (line.Length > 2 && line[0] == '/' && line.LastIndexOf('/') is var end and > 0)
         {
             if (end != line.Length - 1) { Skipped++; return; }   // a regex with modifiers
-            try { patterns.Add((new Regex(line[1..end], RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexBudget), list, allow)); Count++; seen++; }
+            try { patterns.Add((new Regex(line[1..end], RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexBudget), list, allow, important)); Count++; seen++; }
             catch (ArgumentException) { Skipped++; }
             return;
         }
@@ -66,7 +73,7 @@ public sealed class Rules
             if (!(ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any) || IPAddress.IsLoopback(ip))) { Skipped++; return; }
             foreach (string host in parts.Skip(1).TakeWhile(p => p[0] != '#'))
                 // "127.0.0.1 localhost" and friends: names without a dot are the machine itself, never block them.
-                if (host.Contains('.') && IsDomain(host)) Put(allow ? allowExact : blockExact, host, list);
+                if (host.Contains('.') && IsDomain(host)) Put(Set(allow, tree: false, important), host, list);
             return;
         }
         if (parts.Length != 1) { Skipped++; return; }
@@ -79,17 +86,21 @@ public sealed class Rules
         if (IsDomain(body) && (tree || anchored || !line.EndsWith('^')))
         {
             // ||a.com and ||a.com^ cover the subdomains; |a.com^ and a bare a.com are that name only
-            Put(tree ? (allow ? allowTree : blockTree) : (allow ? allowExact : blockExact), body, list);
+            Put(Set(allow, tree, important), body, list);
             return;
         }
         if (body.Length == 0 || body.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or '*'))) { Skipped++; return; }
 
         // A pattern: * is anything; || starts at a label, | at the name's start; ^ or | at the end ends the name.
         string re = (tree ? @"(?:^|\.)" : anchored ? "^" : "") + Regex.Escape(body).Replace(@"\*", ".*") + (endsAtName ? "$" : "");
-        patterns.Add((new Regex(re, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexBudget), list, allow));
+        patterns.Add((new Regex(re, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexBudget), list, allow, important));
         Count++;
         seen++;
     }
+
+    Dictionary<string, string> Set(bool allow, bool tree, bool important) =>
+        important ? (tree ? (allow ? allowTreeNow : blockTreeNow) : (allow ? allowExactNow : blockExactNow))
+                  : (tree ? (allow ? allowTree : blockTree) : (allow ? allowExact : blockExact));
 
     void Put(Dictionary<string, string> set, string host, string list)
     {
@@ -102,12 +113,25 @@ public sealed class Rules
         s.Length is > 0 and <= 253 && s[0] != '.' && s[^1] != '.' && !s.Contains("..")
         && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_');
 
-    /// <summary>The list that blocks this name, or null when it may be resolved.</summary>
+    /// <summary>
+    /// The list that blocks this name, or null when it may be resolved. In AdGuard Home's order: an important allow,
+    /// then an important block, then a plain allow, then a plain block.
+    /// </summary>
     public string? Blocker(string name)
     {
         name = name.TrimEnd('.').ToLowerInvariant();
-        if (Find(name, allowExact, allowTree) is not null || Pattern(name, allow: true) is not null) return null;
-        return Find(name, blockExact, blockTree) ?? Pattern(name, allow: false);
+        if (Find(name, allowExactNow, allowTreeNow) is not null || Pattern(name, allow: true, important: true) is not null) return null;
+        if ((Find(name, blockExactNow, blockTreeNow) ?? Pattern(name, allow: false, important: true)) is { } now) return now;
+        if (Find(name, allowExact, allowTree) is not null || Pattern(name, allow: true, important: false) is not null) return null;
+        return Find(name, blockExact, blockTree) ?? Pattern(name, allow: false, important: false);
+    }
+
+    /// <summary>An allow rule (@@) names this one: what Net Labs Home's category blocks give way to.</summary>
+    public bool Allows(string name)
+    {
+        name = name.TrimEnd('.').ToLowerInvariant();
+        return Find(name, allowExactNow, allowTreeNow) is not null || Find(name, allowExact, allowTree) is not null
+            || Pattern(name, allow: true, important: true) is not null || Pattern(name, allow: true, important: false) is not null;
     }
 
     static string? Find(string name, Dictionary<string, string> exact, Dictionary<string, string> tree)
@@ -122,11 +146,11 @@ public sealed class Rules
         }
     }
 
-    string? Pattern(string name, bool allow)
+    string? Pattern(string name, bool allow, bool important)
     {
-        foreach (var (re, list, a) in patterns)
+        foreach (var (re, list, a, now) in patterns)
         {
-            if (a != allow) continue;
+            if (a != allow || now != important) continue;
             try { if (re.IsMatch(name)) return list; }
             catch (RegexMatchTimeoutException) { }   // a list's regex that runs away matches nothing
         }

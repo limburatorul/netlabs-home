@@ -9,9 +9,10 @@ Page, screenshots and guides: https://protagonistlabs.app/netlabs-home/
 
 ## What it does
 
-- **Filter lists** in AdGuard's syntax, hosts files or plain domain lists, downloaded again once a day; custom rules,
+- **Filter lists** in AdGuard's syntax, hosts files or plain domain lists, downloaded again once a day; custom rules (`$important` is read, as AdGuard Home reads it),
   and "Check a name", which says what the filter does with a name and why.
-- **Blocked services**: 67 services in eight groups, each a switch, and services of your own.
+- **Blocked services**: 67 services in eight groups, each a switch, and services of your own; adult sites and gambling
+  blocked as a whole, by a list kept for each.
 - **Profiles** (Kids, Guests, one device) with blocked services, hours without internet and safe search of their own
   in place of the home's. A device is known by its MAC address when the server sees it on its own network.
 - **Dashboard and query log**: queries, blocked, top devices, names, lists and upstream servers, for today, 7 or 30

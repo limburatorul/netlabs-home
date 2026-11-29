@@ -229,6 +229,7 @@ api.MapGet("/services", () => Results.Ok(Services.All.GroupBy(s => s.Group).Sele
 {
     name = g.Key, services = g.Select(s => new { id = s.Id, name = s.Name, domains = g.Key == Services.OwnGroup ? s.Domains : null }),
 })));
+api.MapGet("/categories", () => Results.Ok(Categories.All.Select(c => new { id = c.Id, name = c.Name })));
 api.MapPost("/services", (ServiceRequest r) =>
 {
     string name = r.Name?.Trim() ?? "";

@@ -31,6 +31,16 @@ static class SelfTest
         Check(SafeSearch.Target("www.google.co.uk") == "forcesafesearch.google.com" && SafeSearch.Target("www.google.ro") is not null, "Google's country sites are made safe");
         Check(SafeSearch.Target("www.google.evil.com") is null && SafeSearch.Target("mail.google.com") is null && SafeSearch.Target("www.bing.com") == "strict.bing.com", "only the search engines' own names");
 
+        // $important, in AdGuard Home's order: important allow, important block, allow, block
+        var rules = new NetLabs.Rules();
+        rules.Add("||ads.example^\n@@||ok.example^\n||ok.example^\n||forced.example^$important\n@@||forced.example^\n@@||free.example^$important\n||free.example^$important\n||x.example^$important,client=a\n/^track[0-9]\\./$important\n@@||track1.example^", "t");
+        Check(rules.Blocker("a.ads.example") == "t" && rules.Blocker("ok.example") is null, "a plain allow wins over a plain block");
+        Check(rules.Blocker("forced.example") == "t", "an important block wins over a plain allow");
+        Check(rules.Blocker("free.example") is null, "an important allow wins over an important block");
+        Check(rules.Blocker("x.example") is null && rules.Skipped == 1, "$important with another modifier is skipped, like the rest");
+        Check(rules.Blocker("track1.example") == "t" && rules.Allows("ok.example") && !rules.Allows("ads.example"), "an important pattern wins too; allow rules are known as such");
+        Check(new Policy { Categories = ["adult"] }.Problem() is null && new Policy { Categories = ["nope"] }.Problem() is not null, "a category is one of those known");
+
         // DHCP: two addresses to give, one fixed
         var net = new Dhcp.Net(IPAddress.Parse("192.168.1.2"), IPAddress.Parse("255.255.255.0"), IPAddress.Parse("192.168.1.1"),
             Dhcp.Number(IPAddress.Parse("192.168.1.100")), Dhcp.Number(IPAddress.Parse("192.168.1.101")),

@@ -38,6 +38,8 @@ public sealed class Policy
     public bool SafeSearch { get; set; }
     /// <summary>The services blocked, by <see cref="Services"/>' ids.</summary>
     public List<string> Services { get; set; } = [];
+    /// <summary>The kinds of sites blocked, by <see cref="Categories"/>' ids: each is a list kept up to date for it.</summary>
+    public List<string> Categories { get; set; } = [];
     /// <summary>When there are any, the services are blocked only in these hours; always otherwise.</summary>
     public List<Hours> ServiceHours { get; set; } = [];
     /// <summary>Hours without internet: every name is blocked in them.</summary>
@@ -48,6 +50,7 @@ public sealed class Policy
     /// <summary>Null when it reads, else what is wrong with it; the services known are this server's, or a backup's own.</summary>
     public string? Problem(Func<string, bool>? known = null) =>
         Services is not { Count: <= 1000 } || Services.Any(s => s is null || !(known ?? NetLabsHome.Services.Known)(s)) ? "A blocked service isn't one this server knows."
+        : Categories is not { Count: <= 20 } || Categories.Any(c => c is null || !NetLabsHome.Categories.All.Any(k => k.Id == c)) ? "A blocked category isn't one this server knows."
         : ServiceHours is not { Count: <= 20 } || Offline is not { Count: <= 20 } || ServiceHours.Concat(Offline).Any(h => h is not { Reads: true })
             ? "Hours are two times like 22:00 and 07:00, and days of the week; up to 20 of them."
         : null;
@@ -60,6 +63,21 @@ public sealed class Policy
         : Offline.Any(h => h.Covers(now)) ? OfflineList
         : Services.Count > 0 && NetLabsHome.Services.Of(name) is { } s && Services.Contains(s.Id) && (ServiceHours.Count == 0 || ServiceHours.Any(h => h.Covers(now))) ? "Blocked service: " + s.Name
         : null;
+}
+
+/// <summary>
+/// Kinds of sites a home or a profile can block as a whole, each by a list made for it (HaGeZi's, in AdGuard's
+/// syntax), downloaded when first used and again once a day.
+/// </summary>
+public static class Categories
+{
+    public sealed record Category(string Id, string Name, string Source);
+    const string HaGeZi = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/";
+    public static readonly Category[] All =
+    [
+        new("adult", "Adult sites", HaGeZi + "nsfw.txt"),
+        new("gambling", "Gambling", HaGeZi + "gambling.txt"),
+    ];
 }
 
 /// <summary>A set of devices with a policy of their own in place of the home's: "Kids", "Guests", or one device.</summary>

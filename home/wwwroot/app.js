@@ -345,7 +345,7 @@ const hoursServices = hoursList($('hours-services'), 'Block the services only at
 const option = (value, text) => { const o = el('option', text); o.value = value; return o; };
 
 async function loadPolicy() {
-  const [groups, p, clients] = await Promise.all([call('GET', '/services'), call('GET', '/profiles'), call('GET', '/clients')]);
+  const [groups, p, clients, kinds] = await Promise.all([call('GET', '/services'), call('GET', '/profiles'), call('GET', '/clients'), call('GET', '/categories')]);
   logos ??= await fetch('/icons.json').then(r => r.json()).then(j => j.icons).catch(() => ({}));
   const profile = p.profiles.find(x => x.id === policyFor);
   if (!profile) policyFor = '';
@@ -374,6 +374,12 @@ async function loadPolicy() {
   }
 
   $('policy-safe').checked = policy.safeSearch;
+  $('policy-categories').replaceChildren(...kinds.map(k => {
+    const i = el('input'); i.type = 'checkbox'; i.dataset.category = k.id; i.checked = (policy.categories || []).includes(k.id);
+    i.addEventListener('change', savePolicy);
+    const l = el('label', null, 'check'); l.append(i, el('span', `Block ${k.name.toLowerCase()} (a list kept up to date for it)`));
+    return l;
+  }));
   hoursOffline.set(policy.offline);
   hoursServices.set(policy.serviceHours);
   const lifted = policy.liftedUntil && new Date(policy.liftedUntil) > new Date();
@@ -429,6 +435,7 @@ async function savePolicy() {
     lists: !policyFor || $('policy-lists').checked, safeSearch: $('policy-safe').checked,
     services: [...$('services').querySelectorAll('input:checked')].map(i => i.dataset.id),
     serviceHours: hoursServices.get(), offline: hoursOffline.get(),
+    categories: [...$('policy-categories').querySelectorAll('input:checked')].map(i => i.dataset.category),
   };
   let problem = '';
   try { await call('PUT', '/policy', { profile: policyFor || null, policy }); } catch (x) { problem = x.message; }

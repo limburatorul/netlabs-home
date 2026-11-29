@@ -79,13 +79,14 @@ public sealed class DnsFilter(Store store) : BackgroundService
         await Rebuild();   // from the copies already downloaded; the refresh below brings what's new
         Listen();
         _ = Refresh(onlyOld: true);
+        _ = LoadCategories();
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
         for (int tick = 1; await Wait(timer, stop); tick++)
         {
             Listen();                                           // the server's addresses changed (DHCP, a new interface)
             ReadNeighbours();                                   // and its neighbours: a device's address is another's a day later
             if (tick % 5 == 0) { Stats.Save(); Extra.Save(); }
-            if (tick % 60 == 0) _ = Refresh(onlyOld: true);   // hourly: the lists a day old, as Net Labs does
+            if (tick % 60 == 0) { _ = Refresh(onlyOld: true); _ = LoadCategories(); }   // hourly: the lists a day old, as Net Labs does
         }
     }
 
@@ -175,7 +176,7 @@ public sealed class DnsFilter(Store store) : BackgroundService
         // name its own DoH server, and devices would go to it directly. This filter has none: no records.
         : name == "resolver.arpa" || name.EndsWith(".resolver.arpa", StringComparison.Ordinal)
             ? new LocalAnswer(DnsPacket.WithAddresses(query, end, type, [], 60), CanaryList)
-        : records.TryGetValue(name, out var r)
+        : RecordOf(name) is { } r
             ? r.Target is { } target ? new LocalAnswer(null, null, target) : new LocalAnswer(DnsPacket.WithAddresses(query, end, type, r.Addresses, 60), null)
         : ByPolicy(AwayProfile.Value is { } away ? policies.Profile(away) : policies.For(MacOf(client), client?.ToString()), query, name, type, end);
 
@@ -187,8 +188,8 @@ public sealed class DnsFilter(Store store) : BackgroundService
     /// without internet and blocked services block, safe search answers the search engines' names as aliases of their
     /// safe hosts, and a device the lists don't apply to has the rest asked upstream.
     /// </summary>
-    static LocalAnswer? ByPolicy(Policy p, byte[] query, string name, ushort type, int end) =>
-        p.Blocker(name, DateTime.Now) is { } by ? new LocalAnswer(DnsPacket.Blocked(query, end, type), by)
+    LocalAnswer? ByPolicy(Policy p, byte[] query, string name, ushort type, int end) =>
+        (p.Blocker(name, DateTime.Now) ?? Category(p, name)) is { } by ? new LocalAnswer(DnsPacket.Blocked(query, end, type), by)
         : p.SafeSearch && SafeSearch.Target(name) is { } safe ? new LocalAnswer(null, null, safe, Note: "safe search")
         : p.Lists ? null : new LocalAnswer(null, null, Unfiltered: true, Note: "its profile has the lists off");
 
@@ -196,15 +197,66 @@ public sealed class DnsFilter(Store store) : BackgroundService
     public (bool Blocked, string Why) Check(string name, IPAddress? client)
     {
         if (Canaries.Contains(name) || name == "resolver.arpa" || name.EndsWith(".resolver.arpa", StringComparison.Ordinal)) return (true, $"Answered \"no such name\": {CanaryList.ToLowerInvariant()}, so devices don't go around the filter.");
-        if (records.TryGetValue(name, out var r)) return (false, r.Target is { } t ? $"Answered here: a local record, an alias of {t}." : $"Answered here: a local record, {string.Join(", ", r.Addresses.Select(a => a.ToString()))}.");
+        if (RecordOf(name) is { } r) return (false, r.Target is { } t ? $"Answered here: a local record, an alias of {t}." : $"Answered here: a local record, {string.Join(", ", r.Addresses.Select(a => a.ToString()))}.");
         var p = policies.For(MacOf(client), client?.ToString());
         if (p.Blocker(name, DateTime.Now) is { } by) return (true, by.StartsWith("Blocked", StringComparison.Ordinal) ? by + "." : $"Blocked: {by.ToLowerInvariant()}.");
+        if (Category(p, name) is { } kind) return (true, $"Blocked: {kind.ToLowerInvariant()}. An allow rule of your own (@@||{name}^) opens it.");
         if (p.SafeSearch && SafeSearch.Target(name) is { } safe) return (false, $"Allowed, with safe search: answered as {safe}.");
         if (!p.Lists) return (false, "Allowed: this device's profile has the filter lists off.");
         string? list = built.Blocker(name);
         if (list is not null && PausedUntil is not null) return (false, $"Allowed while blocking is paused; \"{list}\" blocks it otherwise.");
         if (list is not null) return (true, $"Blocked by \"{list}\".");
         return (false, server.Route?.Invoke(name) is { } to ? $"Allowed: asked of {to.Text}." : "Allowed: no list or rule blocks it.");
+    }
+
+    // ---------------- categories: a list for each kind of site, for the policies that block it ----------------
+
+    volatile Dictionary<string, Rules> categoryRules = [];
+    readonly Dictionary<string, DateTime> categoryFetched = [];
+    readonly SemaphoreSlim categoryGate = new(1, 1);
+
+    /// <summary>
+    /// The category that blocks a name for this policy ("Category: Adult sites"), unless the lifting is on or one of
+    /// your own allow rules names it: @@||name^ in the custom rules opens a site a category has wrong.
+    /// </summary>
+    string? Category(Policy p, string name)
+    {
+        if (p.Categories.Count == 0 || p.LiftedUntil > DateTime.Now) return null;
+        var all = categoryRules;
+        foreach (string id in p.Categories)
+            if (all.TryGetValue(id, out var rules) && rules.Blocker(name) is not null && !built.Allows(name))
+                return "Category: " + Categories.All.First(c => c.Id == id).Name;
+        return null;
+    }
+
+    /// <summary>
+    /// The lists of the categories some policy blocks: from their kept copies at once, downloaded when there is none
+    /// or it is a day old. One at a time; a list that can't be had now keeps its last copy.
+    /// </summary>
+    async Task LoadCategories()
+    {
+        await categoryGate.WaitAsync();
+        try
+        {
+            var wanted = store.Read(c => c.Profiles.Select(p => p.Policy).Append(c.Home).SelectMany(p => p.Categories).Distinct().ToList());
+            var next = new Dictionary<string, Rules>();
+            foreach (var category in Categories.All.Where(c => wanted.Contains(c.Id)))
+            {
+                string? text = FilterLists.Cached(category.Source);
+                if (text is null || !categoryFetched.TryGetValue(category.Id, out var when) || DateTime.Now - when > TimeSpan.FromDays(1))
+                {
+                    try { text = await FilterLists.Fetch(category.Source); categoryFetched[category.Id] = DateTime.Now; }
+                    catch (Exception x) when (x is HttpRequestException or IOException or InvalidDataException or TaskCanceledException or UnauthorizedAccessException)
+                    { Console.WriteLine($"Category {category.Name}: its list couldn't be downloaded ({x.Message})" + (text is null ? "; it blocks nothing until it can." : "; the copy kept is used.")); }
+                }
+                if (text is null) continue;
+                string content = text;
+                next[category.Id] = await Task.Run(() => { var r = new Rules(); r.Add(content, category.Name); return r; });
+            }
+            categoryRules = next;
+            server.Cache?.Clear();
+        }
+        finally { categoryGate.Release(); }
     }
 
     // ---------------- which device is asking ----------------
@@ -251,6 +303,7 @@ public sealed class DnsFilter(Store store) : BackgroundService
         Services.SetOwn(store.Read(c => c.CustomServices.ToList()));
         policies = store.Read(Policies.Of);
         server.Cache?.Clear();   // so a change shows at once
+        _ = LoadCategories();
     }
 
     /// <summary>The profile a device is in, by its MAC address or its address; null: the home's.</summary>
@@ -415,6 +468,16 @@ public sealed class DnsFilter(Store store) : BackgroundService
         return null;
     }
 
+    /// <summary>The local record for a name: its own, else the one for every name under a domain above it (*.home.lab).</summary>
+    Record? RecordOf(string name)
+    {
+        var all = records;
+        if (all.TryGetValue(name, out var exact)) return exact;
+        for (int dot = name.IndexOf('.'); dot >= 0; dot = name.IndexOf('.', dot + 1))
+            if (all.TryGetValue("*" + name[dot..], out var under)) return under;
+        return null;
+    }
+
     /// <summary>A local record: the name's addresses, or the name it is an alias of (a CNAME).</summary>
     public sealed record Record(IPAddress[] Addresses, string? Target);
 
@@ -439,7 +502,9 @@ public sealed class DnsFilter(Store store) : BackgroundService
             foreach (var w in isAddress ? words.Skip(1) : words)
             {
                 string name = w.TrimEnd('.').ToLowerInvariant();
-                if (name.Length is 0 or > 253 || name.Split('.').Any(l => l.Length is 0 or > 63 || !l.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')))
+                // "*.home.lab": every name under home.lab (not home.lab itself); the star only as the first label, and only for addresses
+                string plain = isAddress && name.StartsWith("*.", StringComparison.Ordinal) ? name[2..] : name;
+                if (plain.Length is 0 or > 251 || plain.Split('.').Any(l => l.Length is 0 or > 63 || !l.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')))
                     return ([], !isAddress && names.Count == 0 && w.Contains(':') ? $"Line {i + 1}: \"{w}\" isn't an address." : $"Line {i + 1}: \"{w}\" isn't a name.");
                 names.Add(name);
             }

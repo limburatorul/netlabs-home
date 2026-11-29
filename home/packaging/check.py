@@ -99,6 +99,26 @@ check(call('GET', '/check?name=doubleclick.net')['blocked'] and not call('GET', 
 s = call('GET', '/summary?days=1')
 check(s['queries'] > 20 and any(d['address'] == '127.0.0.2' for d in s['devices']) and len(s['upstreams']) >= 1, 'the dashboard counts the devices and the upstream servers')
 
+# $important as AdGuard Home reads it, a record for every name under a domain, and a category for a profile
+call('PUT', '/rules', {'text': '@@||doubleclick.net^\n||doubleclick.net^$important\n||example.org^\n@@||example.org^$important'})
+check(ask('doubleclick.net') == 'blocked' and ask('example.org') == 'answered', 'an important block wins over an allow, an important allow over a block')
+call('PUT', '/rules', {'text': ''})
+call('PUT', '/records', {'text': '192.168.9.9 *.home.lab'})
+check(ask('nas.home.lab') == 'answered' and ask('a.b.home.lab') == 'answered' and ask('home.lab') != 'answered', 'a starred record answers every name under its domain')
+call('PUT', '/records', {'text': ''})
+import time
+teens = call('POST', '/profiles', {'name': 'Teens'})['id']; call('PUT', '/clients/profile', {'device': '127.0.0.3', 'profile': teens})
+call('PUT', '/policy', {'profile': teens, 'policy': {**base, 'categories': ['adult']}})
+for _ in range(60):
+    if ask('www.pornhub.com', '127.0.0.3') == 'blocked': break
+    time.sleep(1)
+check(ask('www.pornhub.com', '127.0.0.3') == 'blocked' and ask('www.pornhub.com') != 'blocked', 'a category blocks for its profile only')
+check('category' in call('GET', '/check?name=www.pornhub.com&device=127.0.0.3')['why'], 'the name check names the category')
+call('PUT', '/rules', {'text': '@@||pornhub.com^'})
+check(ask('www.pornhub.com', '127.0.0.3') != 'blocked', 'an allow rule of your own opens what a category blocks')
+call('PUT', '/rules', {'text': ''}); call('DELETE', '/profiles/' + teens)
+check(call('PUT', '/policy', {'profile': None, 'policy': {**base, 'categories': ['nope']}}).get('http') == 400, 'an unknown category is refused')
+
 # backup and restore carry them
 kids = call('POST', '/profiles', {'name': 'Kids'})['id']; call('PUT', '/clients/profile', {'device': '127.0.0.2', 'profile': kids})
 call('POST', '/services', {'name': 'Example', 'domains': 'example.com'}); call('PUT', '/forwards', {'text': 'lan 127.0.0.9'})

@@ -161,10 +161,11 @@
             <dt><code>|example.org^</code></dt><dd>blocks that name only</dd>
             <dt><code>0.0.0.0 example.org</code></dt><dd>a hosts-file line: blocks that name only</dd>
             <dt><code>||ad*.example.org^</code></dt><dd><code>*</code> stands for anything</dd>
+            <dt><code>||example.org^$important</code></dt><dd>blocks even where an <code>@@</code> rule allows; <code>@@||example.org^$important</code> wins over everything</dd>
             <dt><code>/^ads?[0-9]*\./</code></dt><dd>a regular expression</dd>
             <dt><code>! a note</code> <code># a note</code></dt><dd>comments</dd>
           </dl>
-          <p class="muted small">Rules with <code>$</code> modifiers (<code>$important</code>, <code>$client</code>, <code>$dnsrewrite</code>) aren't read: they are skipped, not half-applied.</p>
+          <p class="muted small">Rules with other <code>$</code> modifiers (<code>$client</code>, <code>$dnsrewrite</code>, <code>$ctag</code>) aren't read: they are skipped, not half-applied.</p>
         </form>
         <form class="card" id="check-form">
           <h3>Check a name</h3>
@@ -212,7 +213,8 @@
           <h3>Local records</h3>
           <label><span class="muted">Names this filter answers itself, as in a hosts file: an address, then its names. For the devices at home that have no name on the internet.</span>
             <textarea id="records" rows="14" spellcheck="false" placeholder="192.168.1.10 nas.home&#10;192.168.1.20 printer.home printer&#10;nas.home files.home"></textarea>
-            <small>A name first, then other names, makes those its aliases (CNAME): <code>nas.home files.home</code>, or <code>example.com shop.home</code>.</small>
+            <small>A name first, then other names, makes those its aliases (CNAME): <code>nas.home files.home</code>, or <code>example.com shop.home</code>.
+              <code>192.168.1.10 *.home.lab</code> answers for every name under <code>home.lab</code>.</small>
           </label>
           <p class="error" id="records-error" role="alert"></p>
           <p class="ok" id="records-ok" role="status"></p>
@@ -244,6 +246,7 @@
         <div id="hours-offline"></div>
         <div id="hours-services"></div>
         <label class="check"><input type="checkbox" id="policy-safe"> Safe search on Google, Bing, DuckDuckGo and YouTube</label>
+        <div id="policy-categories"></div>
         <div class="row lift">
           <span id="lift-state" role="status"></span>
           <label class="sr" for="lift-for">Lift the blocks for</label>

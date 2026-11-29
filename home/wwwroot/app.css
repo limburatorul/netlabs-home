@@ -259,7 +259,7 @@ label.inline { display: flex; align-items: center; gap: 8px; margin: 0; font-wei
 .filters input[type=search] { max-width: 320px; border-radius: 980px; }
 .check { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-weight: 400; }
 .check input { width: 16px; margin: 0; }
-.card > .check { display: flex; margin: 10px 0; }
+.card > .check, #policy-categories .check { display: flex; margin: 10px 0; }
 .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--well); border: 1px solid var(--hairline); border-radius: 980px; padding: 3px 4px 3px 12px; }
 .chip button { padding: 1px 8px; }
 .ports { flex-wrap: wrap; gap: 8px 20px; margin: 14px 0; }
