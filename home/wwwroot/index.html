@@ -15,10 +15,6 @@
 
     <form id="setup" hidden>
       <p class="lead">Set the password that guards this filter. You'll sign in with it from any device at home.</p>
-      <label id="code-row">Setup code
-        <input id="code" name="code" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX">
-        <small>It is in the server's log: <code>journalctl -u netlabs-home</code>, or <code>docker logs netlabs-home</code>.</small>
-      </label>
       <label>Password
         <input id="setup-password" type="password" autocomplete="new-password" minlength="8" required>
         <small>8 characters or more.</small>
@@ -40,11 +36,12 @@
 <div id="app" class="shell" hidden>
   <nav class="sidebar" aria-label="Pages">
     <div class="brand"><img src="/icon.svg" alt="" width="32" height="32"><span>Net Labs Home</span></div>
-    <a href="#dashboard" data-page="dashboard">Dashboard</a>
-    <a href="#filters" data-page="filters">Filters</a>
-    <a href="#log" data-page="log">Query log</a>
-    <a href="#clients" data-page="clients">Clients</a>
-    <a href="#settings" data-page="settings">Settings</a>
+    <a href="#dashboard" data-page="dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="8" rx="2"/><rect x="13.5" y="3.5" width="7" height="5" rx="2"/><rect x="13.5" y="11.5" width="7" height="9" rx="2"/><rect x="3.5" y="14.5" width="7" height="6" rx="2"/></svg>Dashboard</a>
+    <a href="#filters" data-page="filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.4v5.4l-3.6 1.9v-7.3z"/></svg>Filters</a>
+    <a href="#services" data-page="services"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/></svg>Blocked services</a>
+    <a href="#log" data-page="log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5h12M8 12h12M8 17.5h12"/><circle cx="4" cy="6.5" r=".9"/><circle cx="4" cy="12" r=".9"/><circle cx="4" cy="17.5" r=".9"/></svg>Query log</a>
+    <a href="#clients" data-page="clients"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="13" height="9.5" rx="2"/><path d="M7 18h5M9.5 14v4"/><rect x="16.5" y="9" width="5" height="10.5" rx="1.6"/></svg>Clients</a>
+    <a href="#settings" data-page="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</a>
     <div class="grow"></div>
     <button id="logout" class="link">Sign out</button>
   </nav>
@@ -52,7 +49,24 @@
   <main class="pages">
     <section id="page-dashboard" data-title="Dashboard">
       <div class="head">
-        <h2>Dashboard</h2>
+        <div class="row title">
+          <h2>Dashboard</h2>
+          <div class="split" id="pause-split">
+            <button id="pause" title="Until you turn it back on">Pause blocking</button>
+            <button id="pause-more" aria-haspopup="menu" aria-expanded="false" aria-controls="pause-menu" aria-label="Pause blocking for a while">
+              <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div class="menu" id="pause-menu" role="menu" aria-label="Pause blocking" hidden>
+              <button role="menuitem" data-minutes="5">For 5 minutes</button>
+              <button role="menuitem" data-minutes="30">For 30 minutes</button>
+              <button role="menuitem" data-minutes="60">For 1 hour</button>
+              <button role="menuitem" data-minutes="480">For 8 hours</button>
+              <button role="menuitem" data-minutes="">Until I turn it back on</button>
+            </div>
+          </div>
+          <button id="resume" class="primary" hidden>Turn blocking back on</button>
+          <button id="refresh">Refresh</button>
+        </div>
         <div class="segments" role="radiogroup" aria-label="Period">
           <button role="radio" data-days="1" aria-checked="true">Today</button>
           <button role="radio" data-days="7" aria-checked="false">7 days</button>
@@ -60,25 +74,39 @@
         </div>
       </div>
       <p id="dns-state" class="state" role="status"></p>
-      <div class="row pause">
-        <label class="sr" for="pause-for">Pause blocking for</label>
-        <select id="pause-for">
-          <option value="5">5 minutes</option><option value="30">30 minutes</option><option value="60" selected>1 hour</option>
-          <option value="480">8 hours</option><option value="">Until I turn it back on</option>
-        </select>
-        <button id="pause">Pause blocking</button>
-        <button id="resume" class="primary" hidden>Turn blocking back on</button>
-      </div>
       <div class="tiles">
-        <div class="card tile"><span>Queries</span><b id="t-queries">…</b></div>
-        <div class="card tile"><span>Blocked</span><b id="t-blocked">…</b><small id="t-share"></small></div>
-        <div class="card tile"><span>Average time to answer</span><b id="t-ms">…</b></div>
-        <div class="card tile"><span>Rules in use</span><b id="t-rules">…</b></div>
+        <div class="card tile c-blue"><i class="orb" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6h5"/></svg></i><span>Queries</span><b id="t-queries">…</b><small id="t-allowed"></small><svg class="spark" id="s-queries" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+        <div class="card tile c-red"><i class="orb" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5 5 6v5.5c0 4.2 2.8 7.6 7 9 4.2-1.4 7-4.8 7-9V6z"/><path d="m9.5 9.5 5 5m0-5-5 5"/></svg></i><span>Blocked</span><b id="t-blocked">…</b><small id="t-share"></small><svg class="spark" id="s-blocked" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+        <div class="card tile c-orange"><i class="orb" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 6 6 18"/><circle cx="7.5" cy="7.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/></svg></i><span>Share blocked</span><b id="t-percent">…</b><small id="t-rules"></small><svg class="spark" id="s-percent" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+        <div class="card tile c-green"><i class="orb" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M9.5 3h5"/></svg></i><span>Average time to answer</span><b id="t-ms">…</b><small id="t-cache"></small><svg class="spark" id="s-ms" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+      </div>
+      <div class="card">
+        <div class="head">
+          <h3>Queries over time</h3>
+          <div class="legend"><span class="key c-green">Allowed</span><span class="key c-red">Blocked</span></div>
+        </div>
+        <div class="chart" id="chart" role="img"></div>
+        <div class="chart-axis" id="chart-axis" aria-hidden="true"></div>
       </div>
       <div class="grid2">
-        <div class="card"><h3>Most blocked</h3><ol id="top-blocked" class="bars"></ol></div>
-        <div class="card"><h3>Most asked</h3><ol id="top-queried" class="bars"></ol></div>
-        <div class="card"><h3>Blocked by list</h3><ol id="by-list" class="bars"></ol></div>
+        <div class="card">
+          <h3>General statistics</h3>
+          <dl class="stats">
+            <dt>Queries</dt><dd id="g-queries">…</dd>
+            <dt>Blocked by the lists and rules</dt><dd id="g-lists">…</dd>
+            <dt>Blocked services</dt><dd id="g-services">…</dd>
+            <dt>Blocked by the hours without internet</dt><dd id="g-offline">…</dd>
+            <dt>Safe search enforced</dt><dd id="g-safe">…</dd>
+            <dt>Answered from the cache</dt><dd id="g-cached">…</dd>
+            <dt>Average time to answer</dt><dd id="g-ms">…</dd>
+          </dl>
+        </div>
+        <div class="card"><h3>Top devices</h3><ol id="top-devices" class="bars c-blue"></ol></div>
+        <div class="card"><h3>Most asked</h3><ol id="top-queried" class="bars c-green"></ol></div>
+        <div class="card"><h3>Most blocked</h3><ol id="top-blocked" class="bars c-red"></ol></div>
+        <div class="card"><h3>Top upstream servers</h3><ol id="top-upstreams" class="bars c-blue"></ol></div>
+        <div class="card"><h3>Average upstream response time</h3><ol id="upstream-ms" class="bars c-green"></ol></div>
+        <div class="card"><h3>Blocked by</h3><ol id="by-list" class="bars c-orange"></ol></div>
         <div class="card"><h3>This server</h3>
           <dl class="facts"><dt>Version</dt><dd id="version">…</dd><dt>Running since</dt><dd id="since">…</dd>
             <dt>Upstream</dt><dd id="upstream">…</dd><dt>From the cache</dt><dd id="cache">…</dd>
@@ -90,60 +118,156 @@
     <section id="page-filters" data-title="Filters" hidden>
       <div class="head">
         <h2>Filters</h2>
-        <button id="update-all">Update all</button>
+        <div class="segments" role="tablist" aria-label="Filters">
+          <button role="tab" id="tab-lists" data-tab="lists" aria-controls="panel-lists" aria-selected="true">Filter lists</button>
+          <button role="tab" id="tab-rules" data-tab="rules" aria-controls="panel-rules" aria-selected="false">Custom rules</button>
+          <button role="tab" id="tab-dns" data-tab="dns" aria-controls="panel-dns" aria-selected="false">DNS servers</button>
+          <button role="tab" id="tab-records" data-tab="records" aria-controls="panel-records" aria-selected="false">Local records</button>
+        </div>
       </div>
-      <p id="lists-state" class="state" role="status"></p>
-      <div class="card">
-        <h3>Filter lists</h3>
-        <table class="table" aria-label="Filter lists">
-          <thead><tr><th scope="col">On</th><th scope="col">List</th><th scope="col" class="num">Rules</th><th scope="col">Updated</th><th scope="col"><span class="sr">Remove</span></th></tr></thead>
-          <tbody id="lists"></tbody>
-        </table>
-        <form id="add-form" class="add">
-          <label>Add lists
-            <textarea id="add-sources" rows="3" spellcheck="false" placeholder="https://example.com/list.txt, https://example.org/hosts"></textarea>
-            <small>Paste as many addresses as you like, one per line or separated by commas. Each list is named from its own title.</small>
-          </label>
-          <p class="error" id="add-error" role="alert"></p>
-          <p class="ok" id="add-ok" role="status"></p>
-          <button class="primary" type="submit">Add</button>
-        </form>
+
+      <div id="panel-lists" role="tabpanel" aria-labelledby="tab-lists">
+        <p id="lists-state" class="state" role="status"></p>
+        <div class="card">
+          <div class="head"><h3>Filter lists</h3><button id="update-all">Update all</button></div>
+          <table class="table" aria-label="Filter lists">
+            <thead><tr><th scope="col">On</th><th scope="col">List</th><th scope="col" class="num">Rules</th><th scope="col">Updated</th><th scope="col"><span class="sr">Remove</span></th></tr></thead>
+            <tbody id="lists"></tbody>
+          </table>
+          <form id="add-form" class="add">
+            <label>Add lists
+              <textarea id="add-sources" rows="3" spellcheck="false" placeholder="https://example.com/list.txt, https://example.org/hosts"></textarea>
+              <small>Paste as many addresses as you like, one per line or separated by commas. Each list is named from its own title.</small>
+            </label>
+            <p class="error" id="add-error" role="alert"></p>
+            <p class="ok" id="add-ok" role="status"></p>
+            <button class="primary" type="submit">Add</button>
+          </form>
+        </div>
       </div>
-      <div class="grid2">
+
+      <div id="panel-rules" role="tabpanel" aria-labelledby="tab-rules" hidden>
         <form class="card" id="rules-form">
           <h3>Custom rules</h3>
-          <label><span class="sr">Custom rules</span>
-            <textarea id="rules" rows="8" spellcheck="false" placeholder="||ads.example.com^&#10;@@||allowed.example.org^"></textarea>
-            <small>AdGuard's syntax: <code>||name^</code> blocks a name and its subdomains, <code>@@||name^</code> never blocks it. They decide before any list.</small>
+          <label><span class="muted">One rule on a line, in AdGuard's or a hosts file's syntax. They decide before any list, for every device.</span>
+            <textarea id="rules" rows="18" spellcheck="false" placeholder="||ads.example.com^&#10;@@||allowed.example.org^"></textarea>
           </label>
           <p class="error" id="rules-error" role="alert"></p>
           <p class="ok" id="rules-ok" role="status"></p>
           <button class="primary" type="submit">Save the rules</button>
+          <dl class="examples">
+            <dt><code>||example.org^</code></dt><dd>blocks example.org and every name under it</dd>
+            <dt><code>@@||example.org^</code></dt><dd>never blocks example.org and the names under it, whatever the lists say</dd>
+            <dt><code>|example.org^</code></dt><dd>blocks that name only</dd>
+            <dt><code>0.0.0.0 example.org</code></dt><dd>a hosts-file line: blocks that name only</dd>
+            <dt><code>||ad*.example.org^</code></dt><dd><code>*</code> stands for anything</dd>
+            <dt><code>/^ads?[0-9]*\./</code></dt><dd>a regular expression</dd>
+            <dt><code>! a note</code> <code># a note</code></dt><dd>comments</dd>
+          </dl>
+          <p class="muted small">Rules with <code>$</code> modifiers (<code>$important</code>, <code>$client</code>, <code>$dnsrewrite</code>) aren't read: they are skipped, not half-applied.</p>
         </form>
-        <form class="card" id="upstream-form">
-          <h3>Upstream DNS servers</h3>
-          <label>Servers, one per line
-            <textarea id="upstream-servers" rows="4" spellcheck="false" placeholder="https://1.1.1.1/dns-query&#10;tls://dns.quad9.net&#10;9.9.9.9"></textarea>
-            <small>Asked for every name the lists don't block, in order; the next one when a server doesn't answer.
-              <code>https://…</code> (DNS over HTTPS) and <code>tls://…</code> (DNS over TLS) are encrypted: your internet provider doesn't see the names.
-              A plain address like <code>9.9.9.9</code> isn't. An encrypted server's own address is asked of Quad9 and Cloudflare.</small>
-          </label>
-          <p class="error" id="upstream-error" role="alert"></p>
-          <p class="ok" id="upstream-ok" role="status"></p>
-          <button class="primary" type="submit">Use them</button>
+        <form class="card" id="check-form">
+          <h3>Check a name</h3>
+          <p class="muted">What this filter does with a name, and why: the lists, your rules, the blocked services and the hours.</p>
+          <div class="row check-row">
+            <input id="check-name" placeholder="example.com" spellcheck="false" autocomplete="off" required aria-label="Name to check">
+            <select id="check-device" aria-label="Asked by"></select>
+            <button class="primary" type="submit">Check</button>
+          </div>
+          <p class="verdict" id="check-result" role="status"></p>
+          <p class="error" id="check-error" role="alert"></p>
         </form>
+      </div>
+
+      <div id="panel-dns" role="tabpanel" aria-labelledby="tab-dns" hidden>
+        <div class="grid2">
+          <form class="card" id="upstream-form">
+            <h3>Upstream DNS servers</h3>
+            <label>Servers, one per line
+              <textarea id="upstream-servers" rows="6" spellcheck="false" placeholder="https://1.1.1.1/dns-query&#10;tls://dns.quad9.net&#10;9.9.9.9"></textarea>
+              <small>Asked for every name the lists don't block, in order; the next one when a server doesn't answer.
+                <code>https://…</code> (DNS over HTTPS) and <code>tls://…</code> (DNS over TLS) are encrypted: your internet provider doesn't see the names.
+                A plain address like <code>9.9.9.9</code> isn't. An encrypted server's own address is asked of Quad9 and Cloudflare.</small>
+            </label>
+            <p class="error" id="upstream-error" role="alert"></p>
+            <p class="ok" id="upstream-ok" role="status"></p>
+            <button class="primary" type="submit">Use them</button>
+          </form>
+          <form class="card" id="forwards-form">
+            <h3>Names asked of another server</h3>
+            <label><span class="sr">Names asked of another server</span>
+              <textarea id="forwards" rows="6" spellcheck="false" placeholder="lan 192.168.1.1&#10;168.192.in-addr.arpa 192.168.1.1"></textarea>
+              <small>A domain, then the server to ask for every name under it, in place of the upstream servers. For the home's own names, which only the router knows:
+                <code>lan 192.168.1.1</code>. The second line of the example asks the router for the devices' names too.</small>
+            </label>
+            <p class="error" id="forwards-error" role="alert"></p>
+            <p class="ok" id="forwards-ok" role="status"></p>
+            <button class="primary" type="submit">Save</button>
+          </form>
+        </div>
+      </div>
+
+      <div id="panel-records" role="tabpanel" aria-labelledby="tab-records" hidden>
         <form class="card" id="records-form">
           <h3>Local records</h3>
-          <label><span class="sr">Local records</span>
-            <textarea id="records" rows="6" spellcheck="false" placeholder="192.168.1.10 nas.home&#10;192.168.1.20 printer.home printer&#10;nas.home files.home"></textarea>
-            <small>Names this filter answers itself, as in a hosts file: an address, then its names. For the devices at home that have no name on the internet.
-              A name first, then other names, makes those its aliases (CNAME): <code>nas.home files.home</code>, or <code>example.com shop.home</code>.</small>
+          <label><span class="muted">Names this filter answers itself, as in a hosts file: an address, then its names. For the devices at home that have no name on the internet.</span>
+            <textarea id="records" rows="14" spellcheck="false" placeholder="192.168.1.10 nas.home&#10;192.168.1.20 printer.home printer&#10;nas.home files.home"></textarea>
+            <small>A name first, then other names, makes those its aliases (CNAME): <code>nas.home files.home</code>, or <code>example.com shop.home</code>.</small>
           </label>
           <p class="error" id="records-error" role="alert"></p>
           <p class="ok" id="records-ok" role="status"></p>
           <button class="primary" type="submit">Save the records</button>
         </form>
       </div>
+    </section>
+
+    <section id="page-services" data-title="Blocked services" hidden>
+      <div class="head">
+        <h2>Blocked services</h2>
+        <label class="inline">For <select id="policy-for"></select></label>
+      </div>
+      <p class="muted">Services, safe search and hours, on top of the filter lists: for the whole home, or for a profile (Kids, Guests, one device) in place of the home's.
+        A change shows once a device asks again, which can take a few minutes for names it already knows.</p>
+      <p class="error" id="policy-error" role="alert"></p>
+      <div class="card" id="profile-card" hidden>
+        <div class="head">
+          <h3 id="profile-name"></h3>
+          <div class="row"><button type="button" id="profile-rename">Rename</button><button type="button" id="profile-delete">Delete the profile</button></div>
+        </div>
+        <p class="muted">The devices in this profile follow it in place of the home's settings. A device is known by its MAC address when this server sees it on its own network
+          (its profile then stays with it when its address changes), else by its address.</p>
+        <div id="profile-devices" class="svc-grid"></div>
+        <label class="check"><input type="checkbox" id="policy-lists"> The filter lists apply to its devices</label>
+      </div>
+      <div class="card">
+        <h3>Hours and search</h3>
+        <div id="hours-offline"></div>
+        <div id="hours-services"></div>
+        <label class="check"><input type="checkbox" id="policy-safe"> Safe search on Google, Bing, DuckDuckGo and YouTube</label>
+        <div class="row lift">
+          <span id="lift-state" role="status"></span>
+          <label class="sr" for="lift-for">Lift the blocks for</label>
+          <select id="lift-for"><option value="15">15 minutes</option><option value="30" selected>30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option></select>
+          <button type="button" id="lift">Lift the blocks</button>
+          <button type="button" id="unlift" class="primary" hidden>Put them back</button>
+        </div>
+        <p class="muted">Lifting lets the blocked services and the hours without internet go for a while ("half an hour more"); the filter lists stay.</p>
+      </div>
+      <div class="row svc-all">
+        <button type="button" id="svc-all">Block all</button>
+        <button type="button" id="svc-none">Unblock all</button>
+      </div>
+      <div id="services"></div>
+      <form class="card" id="own-form">
+        <h3>A service of your own</h3>
+        <label>Name <input id="own-name" maxlength="60" required placeholder="The school's game site"></label>
+        <label>Its domains
+          <textarea id="own-domains" rows="2" spellcheck="false" required placeholder="example.com, cdn.example.net"></textarea>
+          <small>Each domain and every name under it. It then appears above, under "Your own", for the home and every profile.</small>
+        </label>
+        <p class="error" id="own-error" role="alert"></p>
+        <button class="primary" type="submit">Add the service</button>
+      </form>
     </section>
 
     <section id="page-log" data-title="Query log" hidden>
@@ -178,7 +302,7 @@
       <p class="muted">The devices that asked since Net Labs Home started, named as your router knows them or as you name them here. Pick one to see its queries.</p>
       <div class="card flush">
         <table class="table" aria-label="Clients">
-          <thead><tr><th scope="col">Device</th><th scope="col">Address</th><th scope="col" class="num">Queries</th><th scope="col" class="num">Blocked</th><th scope="col">Last asked</th><th scope="col"><span class="sr">Rename</span></th></tr></thead>
+          <thead><tr><th scope="col">Device</th><th scope="col">Address</th><th scope="col" class="num">Queries</th><th scope="col" class="num">Blocked</th><th scope="col">Last asked</th><th scope="col"><span class="sr">Rename</span></th><th scope="col">Profile</th></tr></thead>
           <tbody id="clients"></tbody>
         </table>
       </div>
@@ -210,10 +334,73 @@
         <ul id="keys" class="list"></ul>
       </div>
 
+      <form class="card" id="enc-form">
+        <h3>Encrypted DNS for the devices</h3>
+        <p class="muted">DNS over TLS and DNS over HTTPS, answered by this filter: for Android's Private DNS, the browsers' secure DNS, and phones away from home.
+          It needs a name for this server and a certificate for that name (Let's Encrypt gives them free).</p>
+        <label class="check"><input type="checkbox" id="enc-on"> On</label>
+        <label>Certificate, with its chain
+          <textarea id="enc-cert" rows="3" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----&#10;or the path of a file on this server: /certs/fullchain.pem"></textarea>
+        </label>
+        <label>Private key
+          <textarea id="enc-key" rows="3" spellcheck="false" autocomplete="off" placeholder="-----BEGIN PRIVATE KEY-----&#10;or the path of a file on this server: /certs/privkey.pem"></textarea>
+          <small id="enc-key-note"></small>
+        </label>
+        <div class="row ports">
+          <label class="inline">DNS over TLS on port <input id="enc-tls" type="number" min="1" max="65535" required></label>
+          <label class="inline">DNS over HTTPS on port <input id="enc-https" type="number" min="1" max="65535" required></label>
+        </div>
+        <p class="state" id="enc-state" role="status"></p>
+        <p class="error" id="enc-error" role="alert"></p>
+        <p class="ok" id="enc-ok" role="status"></p>
+        <button class="primary" type="submit">Save</button>
+      </form>
+
+      <div class="card" id="away-card" hidden>
+        <h3>Devices away from home</h3>
+        <p class="muted">Encrypted DNS answers the home network. A device that leaves home gets an address of its own, with a token in it, that works from anywhere:
+          forward the two ports on your router to this server. For DNS over TLS the certificate must also cover <code>*.</code> the server's name.</p>
+        <form id="away-form" class="row">
+          <input id="away-name" placeholder="The device it is for" maxlength="60" required aria-label="Name of the device away from home">
+          <select id="away-profile" aria-label="The settings it keeps away from home"></select>
+          <button class="primary" type="submit">Add the device</button>
+        </form>
+        <p class="error" id="away-error" role="alert"></p>
+        <ul id="away" class="list"></ul>
+      </div>
+
+      <form class="card" id="dhcp-form">
+        <h3>DHCP server</h3>
+        <p class="muted">For a router that doesn't let you change its DNS server: Net Labs Home hands out the addresses itself, and names this filter as every device's DNS server.
+          Turn the router's own DHCP off first: two DHCP servers on one network give devices clashing addresses, so this one doesn't start beside another.
+          Keep the range clear of devices whose address you set by hand.</p>
+        <label class="check"><input type="checkbox" id="dhcp-on"> On</label>
+        <div class="row ports">
+          <label class="inline">From <input id="dhcp-from" placeholder="192.168.1.100" maxlength="15" spellcheck="false"></label>
+          <label class="inline">to <input id="dhcp-to" placeholder="192.168.1.200" maxlength="15" spellcheck="false"></label>
+        </div>
+        <label>Router <input id="dhcp-router" placeholder="This server's own gateway" maxlength="15" spellcheck="false"></label>
+        <label>A device keeps its address for
+          <select id="dhcp-hours"><option value="1">1 hour</option><option value="12">12 hours</option><option value="24">1 day</option><option value="72">3 days</option><option value="168">7 days</option></select>
+        </label>
+        <label>Fixed addresses
+          <textarea id="dhcp-fixed" rows="3" spellcheck="false" placeholder="aa:bb:cc:dd:ee:ff 192.168.1.50"></textarea>
+          <small>A device's MAC address, then the address it always gets.</small>
+        </label>
+        <p class="state" id="dhcp-state" role="status"></p>
+        <p class="error" id="dhcp-error" role="alert"></p>
+        <p class="ok" id="dhcp-ok" role="status"></p>
+        <button class="primary" type="submit">Save</button>
+        <table class="table" aria-label="Addresses given" id="dhcp-table" hidden>
+          <thead><tr><th scope="col">Address</th><th scope="col">Device</th><th scope="col">MAC address</th><th scope="col">Until</th></tr></thead>
+          <tbody id="dhcp-leases"></tbody>
+        </table>
+      </form>
+
       <div class="card">
         <h3>Backup</h3>
-        <p class="muted">The lists, custom rules, local records, upstream servers, device names and the log's days, in one file.
-          The password and the keys aren't in it: a restore keeps this server's.</p>
+        <p class="muted">The lists, custom rules, local records, upstream servers, device names, blocked services and the log's days, in one file.
+          The password, the keys, the certificate and DHCP aren't in it: a restore keeps this server's.</p>
         <div class="row">
           <a class="button" href="/api/v1/backup" download>Download a backup</a>
           <button id="restore">Restore from a backup…</button>

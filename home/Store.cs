@@ -38,6 +38,18 @@ public sealed class Config
     public Dictionary<string, string> DeviceNames { get; set; } = [];
     /// <summary>Days the query log is kept on disk: 0 (not kept), 1, 7, 30 or 90.</summary>
     public int LogDays { get; set; } = 30;
+    /// <summary>Blocked services, safe search and hours for every device that has no settings of its own.</summary>
+    public Policy Home { get; set; } = new();
+    /// <summary>Sets of devices with settings of their own in place of the home's.</summary>
+    public List<Profile> Profiles { get; set; } = [];
+    /// <summary>The profile each device is in: by its MAC address (aa:bb:cc:dd:ee:ff) when known, else by its IP address.</summary>
+    public Dictionary<string, string> Devices { get; set; } = [];
+    /// <summary>Services of the home's own, beside the ones Net Labs Home knows.</summary>
+    public List<CustomService> CustomServices { get; set; } = [];
+    /// <summary>Names asked of another server, one per line: "lan 192.168.1.1" asks the router for every name under .lan.</summary>
+    public string Forwards { get; set; } = "";
+    public EncryptedSettings Encrypted { get; set; } = new();
+    public DhcpSettings Dhcp { get; set; } = new();
     public static readonly int[] LogDayChoices = [0, 1, 7, 30, 90];
     const string HaGeZi = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/";
 }

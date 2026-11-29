@@ -1,6 +1,6 @@
 # Net Labs Home with Docker Compose: put this file in a folder of its own, set LAN_IP in .env to this server's
 # address on the home network (LAN_IP=192.168.1.10), then: docker compose up -d
-# The setup code is in: docker compose logs netlabs-home
+# Then open http://<LAN_IP>:3000/ and set its password.
 #
 # Ports are published on that one address, not on all of them: on Ubuntu and Fedora, systemd-resolved already holds
 # port 53 on 127.0.0.53, and Docker publishing 53 on every address would collide with it.

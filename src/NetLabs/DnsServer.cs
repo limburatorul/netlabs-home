@@ -15,7 +15,9 @@ namespace NetLabs;
 /// <param name="Client">The device that asked (Net Labs Home); null in Net Labs, where it is always this PC.</param>
 /// <param name="Cached">Answered from Net Labs Home's cache, without asking upstream.</param>
 /// <param name="Local">Answered by Net Labs Home itself, from its local records.</param>
-public sealed record QueryEntry(DateTime Time, string Name, string Type, string? BlockedBy, double Ms, bool NoAnswer, IPAddress? Client = null, bool Cached = false, bool Local = false)
+/// <param name="Upstream">The upstream server whose answer this is (Net Labs Home's dashboard counts them); null when none was asked.</param>
+/// <param name="Note">Why Net Labs Home answered an allowed name its own way ("safe search"), for its log.</param>
+public sealed record QueryEntry(DateTime Time, string Name, string Type, string? BlockedBy, double Ms, bool NoAnswer, IPAddress? Client = null, bool Cached = false, bool Local = false, string? Note = null, string? Upstream = null)
 {
     public bool IsBlocked => BlockedBy is not null;
     public string Status => BlockedBy is not null ? $"Blocked · {BlockedBy}" : NoAnswer ? "No answer from upstream"
@@ -26,9 +28,10 @@ public sealed record QueryEntry(DateTime Time, string Name, string Type, string?
 
 /// <summary>
 /// An answer given by the server itself; BlockedBy null means it counts as allowed. With a Target, the name is that
-/// one's alias (a CNAME): the answer is built from the target's, and Answer isn't used.
+/// one's alias (a CNAME): the answer is built from the target's, and Answer isn't used. Unfiltered: no answer given
+/// here, and the rules don't decide either: the name is asked upstream (a device Net Labs Home doesn't filter).
 /// </summary>
-public readonly record struct LocalAnswer(byte[]? Answer, string? BlockedBy, string? Target = null);
+public readonly record struct LocalAnswer(byte[]? Answer, string? BlockedBy, string? Target = null, bool Unfiltered = false, string? Note = null);
 
 /// <summary>
 /// A DNS server, like AdGuard Home's: names the rules block get 0.0.0.0, the rest go to the upstream server as they
@@ -57,9 +60,11 @@ public sealed class DnsServer : IDisposable
     /// <summary>
     /// Names answered here before the rules (Net Labs Home's local records, and the names that keep devices from going
     /// around the filter): the answer, and the "blocked by" it counts as (null: allowed). Null: the rules decide.
-    /// Given the query, its name in lower case, its type and where its question ends.
+    /// Given the query, its name in lower case, its type, where its question ends, and the device that asks.
     /// </summary>
-    public volatile Func<byte[], string, ushort, int, LocalAnswer?>? Local;
+    public volatile Func<byte[], string, ushort, int, IPAddress?, LocalAnswer?>? Local;
+    /// <summary>The one server asked for a name, in place of the upstreams (Net Labs Home: the home's own names, asked of the router); null: the upstreams.</summary>
+    public volatile Func<string, Upstream?>? Route;
     /// <summary>After every query answered (Net Labs Home's log on disk and counts per device). Called off the window's thread.</summary>
     public event Action<QueryEntry>? Answered;
 
@@ -174,6 +179,9 @@ public sealed class DnsServer : IDisposable
 
     static IPAddress Unmapped(IPAddress a) => a.IsIPv4MappedToIPv6 ? a.MapToIPv4() : a;
 
+    /// <summary>A query that came another way (Net Labs Home's DNS over TLS and over HTTPS), answered as one over TCP.</summary>
+    public Task<byte[]?> Resolve(byte[] query, IPAddress? client) => Answer(query, tcp: true, client);
+
     async Task<byte[]?> Answer(byte[] query, bool tcp, IPAddress? client)
     {
         // Answers are never answered; another opcode (NOTIFY, UPDATE) isn't ours; anything else that isn't one plain
@@ -186,14 +194,18 @@ public sealed class DnsServer : IDisposable
         long started = Stopwatch.GetTimestamp();
         Interlocked.Increment(ref Total);
         name = name.ToLowerInvariant();
-        var local = Local?.Invoke(query, name, type, end);
-        string? by = local is { } l ? l.BlockedBy : Rules.Blocker(name);
+        var local = Local?.Invoke(query, name, type, end, client);
+        bool unfiltered = local is { Unfiltered: true };
+        string? note = local?.Note;
+        if (unfiltered) local = null;
+        string? by = local is { } l ? l.BlockedBy : unfiltered ? null : Rules.Blocker(name);
         byte[]? answer;
         bool cached = false;
+        string? asked = null;
         int max = tcp ? ushort.MaxValue : DnsPacket.UdpSize(query, end);
         if (local is { } here)
         {
-            answer = here.Target is { } target ? await Alias(query, end, type, target, tcp) : here.Answer;
+            answer = here.Target is { } target ? await Alias(query, end, type, target, tcp, client) : here.Answer;
             if (answer?.Length > max) answer = DnsPacket.Truncated(query, end);
             if (by is not null) Interlocked.Increment(ref Blocked);
         }
@@ -201,7 +213,7 @@ public sealed class DnsServer : IDisposable
         {
             answer = Cache?.Get(query, name, end, max);
             cached = answer is not null;
-            if (answer is null && (answer = await Forward(query, tcp)) is not null)
+            if (answer is null && ((answer, asked) = await Forward(query, tcp, name)).Item1 is not null)
             {
                 Cache?.Put(query, name, end, answer);
                 // An encrypted upstream's answer can be bigger than this UDP client takes: it asks again over TCP.
@@ -217,7 +229,7 @@ public sealed class DnsServer : IDisposable
         // Time to answer as the asking program sees it: next to nothing when blocked, the upstream's round trip otherwise.
         double ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         var now = DateTime.Now;
-        var entry = new QueryEntry(now, name, DnsPacket.TypeName(type), by, ms, by is null && local is null && (answer is null || answer[3] == (0x80 | DnsPacket.ServFail)), client, cached, local is not null && by is null);
+        var entry = new QueryEntry(now, name, DnsPacket.TypeName(type), by, ms, by is null && local is null && (answer is null || answer[3] == (0x80 | DnsPacket.ServFail)), client, cached, local is not null && by is null, by is null ? note : null, asked);
         Remember(entry);
         Stats?.Record(name, by, ms, now);
         Answered?.Invoke(entry);
@@ -229,14 +241,14 @@ public sealed class DnsServer : IDisposable
     /// blocked, kept, or asked upstream). One step only: an alias of an alias isn't followed. SERVFAIL when the target
     /// gets no answer.
     /// </summary>
-    async Task<byte[]> Alias(byte[] query, int end, ushort type, string target, bool tcp)
+    async Task<byte[]> Alias(byte[] query, int end, ushort type, string target, bool tcp, IPAddress? client)
     {
         var q = DnsPacket.Query(target, type);
         int qend = q.Length;
-        byte[]? got = Local?.Invoke(q, target, type, qend) is { Answer: { } mine } ? mine
+        byte[]? got = Local?.Invoke(q, target, type, qend, client) is { Answer: { } mine } ? mine
             : Rules.Blocker(target) is not null ? DnsPacket.Blocked(q, qend, type)
             : Cache?.Get(q, target, qend, ushort.MaxValue);
-        if (got is null && (got = await Forward(q, tcp)) is not null) Cache?.Put(q, target, qend, got);
+        if (got is null && (got = (await Forward(q, tcp, target)).Answer) is not null) Cache?.Put(q, target, qend, got);
         return got is null || (got[3] & 0x0F) is not (0 or DnsPacket.NxDomain)
             ? DnsPacket.Error(query, end, DnsPacket.ServFail)
             : DnsPacket.WithAlias(query, end, target, got, 60);
@@ -255,17 +267,17 @@ public sealed class DnsServer : IDisposable
     /// The first upstream's answer that comes, or null when none does (the client then asks again or tries its next
     /// server). With several, each gets 2.5 seconds; one alone gets 4.
     /// </summary>
-    async Task<byte[]?> Forward(byte[] query, bool tcp)
+    async Task<(byte[]? Answer, string? By)> Forward(byte[] query, bool tcp, string name)
     {
-        var list = Upstreams;
+        var list = Route?.Invoke(name) is { } one ? [one] : Upstreams;
         foreach (var upstream in list.Length == 1 ? list : [.. list.OrderBy(u => u.Down)])   // stable: in order, the failed ones last
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
             timeout.CancelAfter(list.Length == 1 ? 4000 : 2500);
-            if (await upstream.Ask(query, tcp, timeout.Token) is { } answer) return answer;
+            if (await upstream.Ask(query, tcp, timeout.Token) is { } answer) return (answer, upstream.Text);
             if (stop.IsCancellationRequested) break;
         }
-        return null;
+        return (null, null);
     }
 
     internal static async Task<byte[]?> ReadFramed(Stream s, CancellationToken ct = default)

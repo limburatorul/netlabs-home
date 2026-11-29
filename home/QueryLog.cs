@@ -18,9 +18,9 @@ public sealed class QueryLog
     readonly Channel<QueryEntry> pending = Channel.CreateBounded<QueryEntry>(new BoundedChannelOptions(50_000) { FullMode = BoundedChannelFullMode.DropOldest });
 
     /// <summary>A line of the log: short names, since there are many.</summary>
-    public sealed record Line(DateTime t, string n, string ty, string? b, double ms, bool na, string? c, bool ca, bool l)
+    public sealed record Line(DateTime t, string n, string ty, string? b, double ms, bool na, string? c, bool ca, bool l, string? no = null)
     {
-        public static Line Of(QueryEntry e) => new(e.Time, e.Name, e.Type, e.BlockedBy, Math.Round(e.Ms, 1), e.NoAnswer, e.Client?.ToString(), e.Cached, e.Local);
+        public static Line Of(QueryEntry e) => new(e.Time, e.Name, e.Type, e.BlockedBy, Math.Round(e.Ms, 1), e.NoAnswer, e.Client?.ToString(), e.Cached, e.Local, e.Note);
     }
 
     public void Add(QueryEntry e) => pending.Writer.TryWrite(e);

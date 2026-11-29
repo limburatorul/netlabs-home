@@ -91,19 +91,13 @@ esac
 
 systemctl enable --now netlabs-home >/dev/null 2>&1 || fail "installed, but the service didn't start: journalctl -u netlabs-home"
 
-# Where to open it, and the setup code from the service's log (only someone with root can read it, as here).
+# Where to open it, and whether it waits for its password (a first install) or has one (an install over an earlier one).
 IP=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit } }')
-CODE=""
 STATE=""
 i=0
-while [ $i -lt 120 ] && [ -z "$CODE" ]; do   # up to a minute: the very first start is the slowest (15 s seen)
-    # Asked of the running service: set up already (an install over an earlier one), or waiting for its code.
+while [ $i -lt 60 ] && [ -z "$STATE" ]; do   # up to half a minute: the very first start is the slowest (15 s seen)
     STATE=$(curl -fsS -m 2 "http://127.0.0.1:$PORT/api/v1/setup" 2>/dev/null || true)
-    case "$STATE" in *'"needsSetup":false'*) break ;; esac
-    # Only this start's log: the journal keeps the codes of earlier installs, which no longer work.
-    RUN=$(systemctl show -p InvocationID --value netlabs-home 2>/dev/null)
-    [ -n "$RUN" ] && CODE=$(journalctl _SYSTEMD_INVOCATION_ID="$RUN" --no-pager -o cat 2>/dev/null | sed -n 's/.*setup code \([A-Z0-9-]*\)\..*/\1/p' | tail -n 1)
-    [ -n "$CODE" ] || { sleep 0.5; i=$((i + 1)); }
+    [ -n "$STATE" ] || { sleep 0.5; i=$((i + 1)); }
 done
 
 say ""
@@ -111,8 +105,7 @@ say "Net Labs Home is running."
 say "  Open:        http://${IP:-<the address of this server>}:$PORT/"
 case "$STATE" in
     *'"needsSetup":false'*) say "  Set up already: sign in with its password." ;;
-    *) if [ -n "$CODE" ]; then say "  Setup code:  $CODE"
-       else say "  Setup code:  in the log, once it has started: sudo journalctl -u netlabs-home | grep 'setup code'"; fi ;;
+    *) say "  Open it now and set its password: until then, anyone on your network can." ;;
 esac
 say "  Repository:  $LIST"
 if command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
