@@ -55,7 +55,10 @@ EOF
 set -e
 if [ "$1" = configure ]; then
     systemctl daemon-reload >/dev/null 2>&1 || true
-    if [ -n "$2" ]; then systemctl try-restart netlabs-home.service >/dev/null 2>&1 || true
+    # An update restarts the service when it is enabled, running or not: one that fell over while its files were being replaced comes back.
+    if [ -n "$2" ]; then
+        if systemctl is-enabled --quiet netlabs-home.service 2>/dev/null; then systemctl restart netlabs-home.service >/dev/null 2>&1 || true
+        else systemctl try-restart netlabs-home.service >/dev/null 2>&1 || true; fi
     else echo "Net Labs Home is installed. Start it with: sudo systemctl enable --now netlabs-home"; fi
 fi
 EOF
@@ -103,7 +106,10 @@ if [ \$1 -eq 0 ]; then systemctl disable --now netlabs-home.service >/dev/null 2
 
 %postun
 systemctl daemon-reload >/dev/null 2>&1 || :
-if [ \$1 -ge 1 ]; then systemctl try-restart netlabs-home.service >/dev/null 2>&1 || :; fi
+if [ \$1 -ge 1 ]; then
+    if systemctl is-enabled --quiet netlabs-home.service 2>/dev/null; then systemctl restart netlabs-home.service >/dev/null 2>&1 || :
+    else systemctl try-restart netlabs-home.service >/dev/null 2>&1 || :; fi
+fi
 
 %files
 /opt/netlabs-home
@@ -119,7 +125,11 @@ EOF
         cp "$TAR" "$R/"
         cat > "$R/netlabs-home.install" <<'EOF'
 post_install() { echo "Net Labs Home is installed. Start it with: sudo systemctl enable --now netlabs-home"; }
-post_upgrade() { systemctl daemon-reload; systemctl try-restart netlabs-home.service || true; }
+post_upgrade() {
+    systemctl daemon-reload
+    if systemctl is-enabled --quiet netlabs-home.service 2>/dev/null; then systemctl restart netlabs-home.service || true
+    else systemctl try-restart netlabs-home.service || true; fi
+}
 pre_remove() { systemctl disable --now netlabs-home.service || true; }
 EOF
         cat > "$R/PKGBUILD" <<EOF

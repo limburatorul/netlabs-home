@@ -6,7 +6,9 @@ Wants=network-online.target
 
 [Service]
 ExecStart=/opt/netlabs-home/netlabs-home
-Restart=on-failure
+# Always: the home's DNS must come back whatever ended it, a clean exit included (it stops itself cleanly when a part
+# of it fails, as when its files are replaced under it by an update). A stop asked for is still a stop.
+Restart=always
 RestartSec=5
 
 # No root: a user of its own made at start (DynamicUser), its data in /var/lib/netlabs-home (STATE_DIRECTORY), and of
