@@ -139,6 +139,9 @@ if [ -n "$STATE" ] && systemctl is-active --quiet systemd-resolved && [ ! -e "$R
     rm -f /etc/resolv.conf
     printf '# Net Labs Home: this server asks its own filter. Removing netlabs-home puts the earlier file back.\nnameserver 127.0.0.1\n' > /etc/resolv.conf
     systemctl restart systemd-resolved
+    # just installed or updated, the service opens port 53 a few seconds after its page: up to half a minute
+    i=0
+    until getent hosts protagonistlabs.app >/dev/null 2>&1 || [ $i -ge 30 ]; do sleep 1; i=$((i + 1)); done
     if getent hosts protagonistlabs.app >/dev/null 2>&1; then
         say "systemd-resolved's stub is off; this server's names go through Net Labs Home."
     else
