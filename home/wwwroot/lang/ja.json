@@ -665,5 +665,15 @@
  "Yes, allow it": "はい、許可する",
  "Yes, for 30 minutes": "はい、30分間",
  "Net Labs Home:": "Net Labs Home:",
- "No certificate": "No certificate"
+ "No certificate": "No certificate",
+ "Status": "状態",
+ "Load": "負荷",
+ "Memory": "メモリ",
+ "Temperature": "温度",
+ "Up for": "稼働時間",
+ "Filtering": "フィルター中",
+ "Paused": "一時停止中",
+ "Not answering": "応答なし",
+ "{0} h {1} min": "{0} 時間 {1} 分",
+ "{0} min": "{0} 分"
 }

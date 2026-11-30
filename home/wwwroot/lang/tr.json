@@ -665,5 +665,15 @@
  "Yes, allow it": "Evet, izin ver",
  "Yes, for 30 minutes": "Evet, 30 dakikalığına",
  "Net Labs Home:": "Net Labs Home:",
- "No certificate": "No certificate"
+ "No certificate": "No certificate",
+ "Status": "Durum",
+ "Load": "Yük",
+ "Memory": "Bellek",
+ "Temperature": "Sıcaklık",
+ "Up for": "Çalışma süresi",
+ "Filtering": "Filtreleniyor",
+ "Paused": "Duraklatıldı",
+ "Not answering": "Yanıt vermiyor",
+ "{0} h {1} min": "{0} sa {1} dk",
+ "{0} min": "{0} dk"
 }

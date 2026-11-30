@@ -157,6 +157,15 @@ input.switch:checked::before { transform: translateX(16px); }
 .sidebar a:hover { background: var(--well); color: var(--text1); text-decoration: none; }
 .sidebar a[aria-current="page"] { background: var(--glass-strong); border-color: var(--edge); color: var(--text1); font-weight: 600; box-shadow: 0 8px 22px rgba(0,0,0,.14); }
 .sidebar a[aria-current="page"] svg { stroke: var(--accent-text); }
+/* the machine, as in Pi-hole's sidebar: small, under the pages */
+.system { margin: 0 0 10px; padding: 12px 12px 4px; border-top: 1px solid var(--hairline); display: grid; gap: 6px; font-size: 12px; }
+.system > div { display: flex; justify-content: space-between; gap: 10px; }
+.system dt { color: var(--text2); }
+.system dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.system dd.hot { color: var(--red); font-weight: 600; }
+.system .dot::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.system .dot.on::before { background: var(--green); box-shadow: 0 0 8px var(--green); }
+.system .dot.off::before { background: var(--red); box-shadow: 0 0 8px var(--red); }
 .grow { flex: 1; }
 .pages { padding: 30px 34px; max-width: 1480px; width: 100%; margin: 0 auto; }
 .footer { color: var(--text2); font-size: 12px; margin-top: 28px; }
@@ -225,11 +234,14 @@ label.inline { display: flex; align-items: center; gap: 8px; margin: 0; font-wei
   background: var(--pop); border: 1px solid var(--edge); box-shadow: 0 12px 32px rgba(0,0,0,.26); font-size: 12px; pointer-events: none;
 }
 .chart-axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--text2); margin-top: 8px; }
-.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.bars li { position: relative; isolation: isolate; display: flex; justify-content: space-between; gap: 12px; padding: 7px 12px; border-radius: 12px; overflow: hidden; background: var(--well); }
-.bars li::before {
-  content: ""; position: absolute; inset: 0 auto 0 0; width: var(--w, 0%); border-radius: 12px; z-index: -1;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--c, var(--text2)) 50%, transparent), color-mix(in srgb, var(--c, var(--text2)) 16%, transparent));
+/* AdGuard Home's way: the name and the count on a line, and under them a thin bar of the full colour on a faint track */
+.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.bars li { position: relative; display: flex; justify-content: space-between; gap: 12px; padding: 5px 2px 11px; }
+.bars li::before, .bars li::after { content: ""; position: absolute; left: 2px; bottom: 3px; height: 4px; border-radius: 2px; }
+.bars li::before { right: 2px; background: var(--well2); }
+.bars li::after {
+  width: calc((100% - 4px) * var(--f, 0)); min-width: 4px; background: var(--c, var(--text2));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--c, var(--text2)) 45%, transparent);
 }
 .bars li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bars li span:last-child { color: var(--text2); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -319,6 +331,7 @@ label.inline { display: flex; align-items: center; gap: 8px; margin: 0; font-wei
   .sidebar .brand { width: 100%; padding-bottom: 6px; }
   .sidebar a svg { display: none; }
   .grow { display: none; }
+  .system { width: 100%; margin: 6px 0 0; }
   .pages { padding: 18px 14px; }
   h2 { font-size: 24px; }
 }
@@ -335,6 +348,7 @@ label.inline { display: flex; align-items: center; gap: 8px; margin: 0; font-wei
 @media (forced-colors: active) {
   .card, .sidebar { backdrop-filter: none; border: 1px solid CanvasText; }
   input.switch { appearance: auto; -webkit-appearance: auto; width: auto; height: auto; }
+  .bars li::before { background: GrayText; } .bars li::after { background: Highlight; }
 }
 .later { margin-top: 18px; }
 .qr-box { margin-top: 8px; }

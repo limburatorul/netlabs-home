@@ -47,6 +47,13 @@
     <a href="#clients" data-page="clients"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="13" height="9.5" rx="2"/><path d="M7 18h5M9.5 14v4"/><rect x="16.5" y="9" width="5" height="10.5" rx="1.6"/></svg>Clients</a>
     <a href="#settings" data-page="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</a>
     <div class="grow"></div>
+    <dl class="system" id="system" aria-live="off">
+      <div><dt>Status</dt><dd id="sys-status">…</dd></div>
+      <div id="sys-load-row" hidden><dt>Load</dt><dd id="sys-load"></dd></div>
+      <div id="sys-memory-row" hidden><dt>Memory</dt><dd id="sys-memory"></dd></div>
+      <div id="sys-temp-row" hidden><dt>Temperature</dt><dd id="sys-temp"></dd></div>
+      <div id="sys-up-row" hidden><dt>Up for</dt><dd id="sys-up"></dd></div>
+    </dl>
     <button id="logout" class="link">Sign out</button>
   </nav>
 
@@ -69,7 +76,6 @@
             </div>
           </div>
           <button id="resume" class="primary" hidden>Turn blocking back on</button>
-          <button id="refresh">Refresh</button>
         </div>
         <div class="segments" role="radiogroup" aria-label="Period">
           <button role="radio" data-days="1" aria-checked="true">Today</button>

@@ -665,5 +665,15 @@
  "Yes, allow it": "Да, разрешить",
  "Yes, for 30 minutes": "Да, на 30 минут",
  "Net Labs Home:": "Net Labs Home:",
- "No certificate": "No certificate"
+ "No certificate": "No certificate",
+ "Status": "Состояние",
+ "Load": "Нагрузка",
+ "Memory": "Память",
+ "Temperature": "Температура",
+ "Up for": "Работает",
+ "Filtering": "Фильтрует",
+ "Paused": "Приостановлено",
+ "Not answering": "Не отвечает",
+ "{0} h {1} min": "{0} ч {1} мин",
+ "{0} min": "{0} мин"
 }

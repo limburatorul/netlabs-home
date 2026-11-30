@@ -134,6 +134,14 @@ public sealed class Rules
             || Pattern(name, allow: true, important: true) is not null || Pattern(name, allow: true, important: false) is not null;
     }
 
+    /// <summary>
+    /// For the browser extension: what blocks the name now, and whether an allow rule (@@||name^) lets it through. Not
+    /// blocked by the rules nor allowed by one, the newest answer for it says (<paramref name="lastBlockedBy"/>, from
+    /// the query log): an alias the answer pointed at, Net Labs Home's look, which such a rule doesn't change.
+    /// </summary>
+    public (string? By, bool CanAllow) Why(string name, string? lastBlockedBy) =>
+        Blocker(name) is { } list ? (list, true) : Allows(name) ? (null, false) : (lastBlockedBy, false);
+
     static string? Find(string name, Dictionary<string, string> exact, Dictionary<string, string> tree)
     {
         if (exact.TryGetValue(name, out var list)) return list;
@@ -161,7 +169,7 @@ public sealed class Rules
 /// <summary>The bits of a DNS message the filter needs: the question, and an answer that sends a blocked name nowhere.</summary>
 public static class DnsPacket
 {
-    public const ushort A = 1, AAAA = 28;
+    public const ushort A = 1, AAAA = 28, Ptr = 12;
 
     /// <summary>Reads the one question of a query. False for anything that isn't a plain one-question query.</summary>
     public static bool TryReadQuestion(ReadOnlySpan<byte> m, out string name, out ushort type, out int end)
@@ -342,6 +350,16 @@ public static class DnsPacket
         if (Records(m) is not { } records) return found;
         foreach (var r in records)
             if (r.Section == 0 && r.Type == 5 && ReadName(m, r.DataAt) is { Length: > 0 } target) found.Add(target.ToLowerInvariant());
+        return found;
+    }
+
+    /// <summary>The names a PTR answer gives (the Devices page's names from the router).</summary>
+    public static List<string> PtrTargets(ReadOnlySpan<byte> m)
+    {
+        var found = new List<string>();
+        if (Records(m) is not { } records) return found;
+        foreach (var r in records)
+            if (r.Section == 0 && r.Type == Ptr && ReadName(m, r.DataAt) is { Length: > 0 } target) found.Add(target);
         return found;
     }
 

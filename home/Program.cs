@@ -207,9 +207,35 @@ api.MapPost("/totp/off", (CodeRequest r) =>
     return Results.Ok(new { ok = true });
 }).RequireRateLimiting("tries");
 
+// What Pi-hole's sidebar shows of the machine: the load, the memory in use, the warmest sensor, how long it has been
+// up. Read from /proc and /sys, so on Linux only (in Docker, the host's); null on Windows and macOS. A file a system
+// doesn't have, or keeps from this service, leaves its value out.
+static object? SystemNow()
+{
+    if (!OperatingSystem.IsLinux()) return null;
+    static string? Read(string path) { try { return File.ReadAllText(path); } catch (Exception x) when (x is IOException or UnauthorizedAccessException) { return null; } }
+    static double? Number(string? s) => double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : null;
+    var load = Read("/proc/loadavg")?.Split(' ').Take(3).Select(Number).ToArray();
+    var mem = (Read("/proc/meminfo") ?? "").Split('\n').Select(l => l.Split(':')).Where(p => p.Length == 2)
+        .ToDictionary(p => p[0], p => Number(p[1].Replace("kB", "").Trim()) * 1024);
+    double? total = mem.GetValueOrDefault("MemTotal"), available = mem.GetValueOrDefault("MemAvailable");
+    double? warmest = Directory.Exists("/sys/class/thermal")
+        ? Directory.GetDirectories("/sys/class/thermal", "thermal_zone*").Select(z => Number(Read(Path.Combine(z, "temp"))?.Trim()) / 1000).Where(c => c is > 0 and < 150).Max()
+        : null;
+    return new
+    {
+        load = load is { Length: 3 } && load.All(v => v is not null) ? load : null,
+        cores = Environment.ProcessorCount,
+        memoryTotal = total, memoryUsed = total - available,
+        temperature = warmest,
+        uptime = Number(Read("/proc/uptime")?.Split(' ')[0]),
+    };
+}
+
 api.MapGet("/status", () => Results.Ok(new
 {
     version,
+    system = SystemNow(),
     latest = dns.Latest,
     docker = Environment.GetEnvironmentVariable("NETLABS_HOME_BIND") == "any",
     started,

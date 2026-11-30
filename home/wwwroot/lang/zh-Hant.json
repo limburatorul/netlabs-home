@@ -665,5 +665,15 @@
  "Yes, allow it": "是，允許",
  "Yes, for 30 minutes": "是，30 分鐘",
  "Net Labs Home:": "Net Labs Home:",
- "No certificate": "No certificate"
+ "No certificate": "No certificate",
+ "Status": "狀態",
+ "Load": "負載",
+ "Memory": "記憶體",
+ "Temperature": "溫度",
+ "Up for": "已執行",
+ "Filtering": "正在過濾",
+ "Paused": "已暫停",
+ "Not answering": "無回應",
+ "{0} h {1} min": "{0} 小時 {1} 分鐘",
+ "{0} min": "{0} 分鐘"
 }

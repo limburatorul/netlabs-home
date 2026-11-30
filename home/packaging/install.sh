@@ -5,8 +5,10 @@
 #
 # It adds Net Labs Home's signed package repository to this system's package manager (apt on Debian, Ubuntu and Mint;
 # dnf on Fedora; pacman on Arch and CachyOS), installs the package, and starts the service. Updates then come with the
-# system's own updates (apt upgrade, dnf upgrade, pacman -Syu). It changes nothing else: not the system's own DNS, not
-# the firewall; it says what to open if a firewall is on.
+# system's own updates (apt upgrade, dnf upgrade, pacman -Syu). If another DNS server (dnsmasq, bind9, Unbound...)
+# holds port 53 on this server's addresses, it names it and stops it only if you say yes. systemd-resolved's stub
+# (127.0.0.53 and .54) is turned off, as AdGuard Home and Pi-hole ask, and this server's own names go through Net Labs
+# Home; removing the package puts both back. The firewall it doesn't touch: it says what to open if one is on.
 #
 # Undo: sudo apt purge netlabs-home / sudo dnf remove netlabs-home / sudo pacman -Rns netlabs-home, then delete the
 # repository file it names at the end.
@@ -39,6 +41,33 @@ for id in ${ID:-} ${ID_LIKE:-}; do
     esac
 done
 [ -n "$FAMILY" ] || fail "${PRETTY_NAME:-this Linux} isn't one of the supported families (Debian/Ubuntu, Fedora, Arch); use the Docker image instead ($REPO/)"
+
+# Port 53. Net Labs Home listens on this server's own addresses; another DNS server on them would leave the devices
+# unable to reach it. systemd-resolved is dealt with after the install (below), and servers on other addresses stay
+# (libvirt's on its bridge, NetworkManager's on 127.0.1.1). A system service is stopped and disabled only on your yes;
+# anything else (a container publishing port 53, a program started by hand) is named, for you to stop.
+IP=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit } }')
+if command -v ss >/dev/null; then
+    for pid in $(ss -Hlnptu 'sport = :53' 2>/dev/null \
+                 | awk -v ip="$IP" '{ a = $5; sub(/:53$/, "", a); sub(/%.*/, "", a)
+                                      if (a == "0.0.0.0" || a == "*" || a == "[::]" || a == "127.0.0.1" || a == "[::1]" || a == ip) print }' \
+                 | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do
+        name=$(cat "/proc/$pid/comm" 2>/dev/null || echo "?")
+        case "$name" in netlabs-home|systemd-resolve) continue ;; esac
+        unit=$(sed -n 's|.*/\([^/]*\.service\)$|\1|p' "/proc/$pid/cgroup" 2>/dev/null | head -n 1)
+        case "$name" in docker-proxy|rootlessport|conmon|slirp4netns|pasta) unit="" ;; esac   # the container's, not the runtime's own
+        [ -n "$unit" ] || fail "port 53 is used by $name (process $pid), which isn't a system service: a container publishing port 53, or a program started by hand. Stop it, then run this again."
+        say "Port 53 is used by $name (the service $unit). Net Labs Home needs it."
+        [ -r /dev/tty ] || fail "stop it first (sudo systemctl disable --now $unit), then run this again"
+        printf 'Stop and disable %s? [y/N] ' "$unit"
+        read -r answer < /dev/tty || answer=""
+        case "$answer" in
+            y|Y|yes|Yes) systemctl disable --now "$unit" >/dev/null 2>&1 || fail "couldn't stop $unit: sudo systemctl disable --now $unit"
+                         say "Stopped and disabled $unit. To bring it back later: sudo systemctl enable --now $unit" ;;
+            *) fail "left $unit as it is; stop it (sudo systemctl disable --now $unit), then run this again" ;;
+        esac
+    done
+fi
 
 say "Installing Net Labs Home on ${PRETTY_NAME:-Linux} ($ARCH)..."
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
@@ -92,13 +121,31 @@ esac
 systemctl enable --now netlabs-home >/dev/null 2>&1 || fail "installed, but the service didn't start: journalctl -u netlabs-home"
 
 # Where to open it, and whether it waits for its password (a first install) or has one (an install over an earlier one).
-IP=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit } }')
 STATE=""
 i=0
 while [ $i -lt 60 ] && [ -z "$STATE" ]; do   # up to half a minute: the very first start is the slowest (15 s seen)
     STATE=$(curl -fsS -m 2 "http://127.0.0.1:$PORT/api/v1/setup" 2>/dev/null || true)
     [ -n "$STATE" ] || { sleep 0.5; i=$((i + 1)); }
 done
+
+# systemd-resolved: its stub off, so port 53 is all Net Labs Home's, and this server asks Net Labs Home (127.0.0.1)
+# alone, the resolver's own lookups too. What /etc/resolv.conf was (usually a link to resolved's stub file) is kept as
+# /etc/resolv.conf.netlabs-home, and removing the package puts it back. If names stop resolving, all is put back here.
+RESOLVED=/etc/systemd/resolved.conf.d/netlabs-home.conf
+if [ -n "$STATE" ] && systemctl is-active --quiet systemd-resolved && [ ! -e "$RESOLVED" ]; then
+    install -d /etc/systemd/resolved.conf.d
+    printf '# Net Labs Home: port 53 is its own, and this server asks it. Removing netlabs-home deletes this file.\n[Resolve]\nDNS=127.0.0.1\nDomains=~.\nDNSStubListener=no\n' > "$RESOLVED"
+    [ -e /etc/resolv.conf.netlabs-home ] || [ -L /etc/resolv.conf.netlabs-home ] || mv /etc/resolv.conf /etc/resolv.conf.netlabs-home
+    rm -f /etc/resolv.conf
+    printf '# Net Labs Home: this server asks its own filter. Removing netlabs-home puts the earlier file back.\nnameserver 127.0.0.1\n' > /etc/resolv.conf
+    systemctl restart systemd-resolved
+    if getent hosts protagonistlabs.app >/dev/null 2>&1; then
+        say "systemd-resolved's stub is off; this server's names go through Net Labs Home."
+    else
+        rm -f "$RESOLVED" /etc/resolv.conf; mv /etc/resolv.conf.netlabs-home /etc/resolv.conf; systemctl restart systemd-resolved
+        say "Names didn't resolve through Net Labs Home: systemd-resolved is as it was. Devices can still use it."
+    fi
+fi
 
 say ""
 say "Net Labs Home is running."

@@ -665,5 +665,15 @@
  "Yes, allow it": "Sí, permitirlo",
  "Yes, for 30 minutes": "Sí, durante 30 minutos",
  "Net Labs Home:": "Net Labs Home:",
- "No certificate": "No certificate"
+ "No certificate": "No certificate",
+ "Status": "Estado",
+ "Load": "Carga",
+ "Memory": "Memoria",
+ "Temperature": "Temperatura",
+ "Up for": "Encendido desde hace",
+ "Filtering": "Filtrando",
+ "Paused": "En pausa",
+ "Not answering": "No responde",
+ "{0} h {1} min": "{0} h {1} min",
+ "{0} min": "{0} min"
 }

@@ -56,6 +56,7 @@ function showApp() {
   $('gate').hidden = true;
   $('app').hidden = false;
   go();
+  call('GET', '/status').then(showSystem).catch(x => console.warn(x.message));   // the sidebar at once, on any page
 }
 
 function go() {
@@ -86,12 +87,12 @@ for (const b of document.querySelectorAll('[role=radiogroup] button')) {
   });
 }
 
-// A list of names with their counts, each over a bar as long as its count; with a total, its share of it too.
+// A list of names with their counts, each over a thin bar as long as its count; with a total, its share of it too.
 function bars(id, items, total, unit) {
   const max = Math.max(1, ...items.map(i => i.count));
   $(id).replaceChildren(...items.slice(0, 10).map(i => {
     const li = el('li');
-    li.style.setProperty('--w', `${(i.count / max) * 100}%`);
+    li.style.setProperty('--f', String(i.count / max));
     const value = el('span', unit ? `${i.count} ${unit}` : num(i.count));
     if (total) value.append(el('small', `${(100 * i.count / total).toFixed(i.count / total < 0.1 ? 1 : 0)}%`));
     li.append(el('span', i.name), value);
@@ -156,6 +157,7 @@ async function loadDashboard() {
     li.append(text, buttons);
     return li;
   }));
+  showSystem(s);
   say('version', s.version + (s.latest ? t(' · {0} is out: {1}', s.latest, s.docker ? t('pull the image again') : t("it comes with the system's updates")) : ''));
   say('since', new Date(s.started).toLocaleString(document.documentElement.lang));
   say('upstream', s.dns.upstreams.map(u => u.down ? t('{0} (not answering)', u.address) : u.address).join(', '));
@@ -224,7 +226,36 @@ $('pause-split').addEventListener('focusout', e => { if (!$('pause-split').conta
 $('resume').addEventListener('click', async () => {
   try { await call('POST', '/resume'); await loadDashboard(); $('pause').focus(); } catch (x) { say('dns-state', x.message); }
 });
-$('refresh').addEventListener('click', () => loadDashboard().catch(x => say('dns-state', x.message)));
+// ---------------- the sidebar's system facts, and the refresh every 5 seconds ----------------
+
+// As in Pi-hole's sidebar: whether it filters, the load (red above the cores' count), the memory in use, the warmest
+// sensor (red from 70 °C) and how long the machine has been up. What the system doesn't give stays hidden.
+function showSystem(s) {
+  const st = $('sys-status');
+  st.className = 'dot ' + (!s.dns.running || s.dns.paused ? 'off' : 'on');
+  st.textContent = !s.dns.running ? t('Not answering') : s.dns.paused ? t('Paused') : t('Filtering');
+  const x = s.system, row = (id, value, hot) => {
+    $(id + '-row').hidden = value == null;
+    if (value != null) { $(id).textContent = value; $(id).classList.toggle('hot', !!hot); }
+  };
+  row('sys-load', x?.load ? x.load.map(v => v.toFixed(2)).join('  ') : null, x?.load && x.load[0] > x.cores);
+  row('sys-memory', x?.memoryTotal ? `${(100 * x.memoryUsed / x.memoryTotal).toFixed(0)}% · ${(x.memoryUsed / 2 ** 30).toFixed(1)} / ${(x.memoryTotal / 2 ** 30).toFixed(1)} GB` : null, x?.memoryTotal && x.memoryUsed / x.memoryTotal > 0.9);
+  row('sys-temp', x?.temperature != null ? `${x.temperature.toFixed(0)} °C` : null, x?.temperature >= 70);
+  const up = x?.uptime, d = Math.floor(up / 86400), h = Math.floor(up % 86400 / 3600), m = Math.floor(up % 3600 / 60);
+  row('sys-up', up != null ? (d ? t('{0} d {1} h', d, h) : h ? t('{0} h {1} min', h, m) : t('{0} min', m)) : null);
+}
+
+// Every 5 seconds, as Pi-hole does: the dashboard when it is open (its numbers, lists and chart), else only the
+// sidebar. Not while the tab is hidden, not while the pause menu is open or a request's button has the focus (it
+// would be rebuilt under the pointer), and never two at once.
+let refreshing = false;
+setInterval(async () => {
+  if (refreshing || document.hidden || $('app').hidden || !$('pause-menu').hidden || $('requests').contains(document.activeElement)) return;
+  refreshing = true;
+  try { if (!$('page-dashboard').hidden) await loadDashboard(); else showSystem(await call('GET', '/status')); }
+  catch (x) { console.warn(x.message); }
+  finally { refreshing = false; }
+}, 5000);
 
 // ---------------- Filters ----------------
 

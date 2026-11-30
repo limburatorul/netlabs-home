@@ -65,7 +65,14 @@ EOF
         cat > "$R/DEBIAN/prerm" <<'EOF'
 #!/bin/sh
 set -e
-if [ "$1" = remove ]; then systemctl disable --now netlabs-home.service >/dev/null 2>&1 || true; fi
+if [ "$1" = remove ]; then
+    systemctl disable --now netlabs-home.service >/dev/null 2>&1 || true
+    if [ -e /etc/systemd/resolved.conf.d/netlabs-home.conf ]; then   # what install.sh changed in systemd-resolved, put back
+        rm -f /etc/systemd/resolved.conf.d/netlabs-home.conf
+        if [ -e /etc/resolv.conf.netlabs-home ] || [ -L /etc/resolv.conf.netlabs-home ]; then rm -f /etc/resolv.conf; mv /etc/resolv.conf.netlabs-home /etc/resolv.conf; fi
+        systemctl try-restart systemd-resolved >/dev/null 2>&1 || true
+    fi
+fi
 EOF
         cat > "$R/DEBIAN/postrm" <<'EOF'
 #!/bin/sh
@@ -102,7 +109,14 @@ systemctl daemon-reload >/dev/null 2>&1 || :
 if [ \$1 -eq 1 ]; then echo "Net Labs Home is installed. Start it with: sudo systemctl enable --now netlabs-home"; fi
 
 %preun
-if [ \$1 -eq 0 ]; then systemctl disable --now netlabs-home.service >/dev/null 2>&1 || :; fi
+if [ \$1 -eq 0 ]; then
+    systemctl disable --now netlabs-home.service >/dev/null 2>&1 || :
+    if [ -e /etc/systemd/resolved.conf.d/netlabs-home.conf ]; then   # what install.sh changed in systemd-resolved, put back
+        rm -f /etc/systemd/resolved.conf.d/netlabs-home.conf
+        if [ -e /etc/resolv.conf.netlabs-home ] || [ -L /etc/resolv.conf.netlabs-home ]; then rm -f /etc/resolv.conf; mv /etc/resolv.conf.netlabs-home /etc/resolv.conf; fi
+        systemctl try-restart systemd-resolved >/dev/null 2>&1 || true
+    fi
+fi
 
 %postun
 systemctl daemon-reload >/dev/null 2>&1 || :
@@ -130,7 +144,14 @@ post_upgrade() {
     if systemctl is-enabled --quiet netlabs-home.service 2>/dev/null; then systemctl restart netlabs-home.service || true
     else systemctl try-restart netlabs-home.service || true; fi
 }
-pre_remove() { systemctl disable --now netlabs-home.service || true; }
+pre_remove() {
+    systemctl disable --now netlabs-home.service || true
+    if [ -e /etc/systemd/resolved.conf.d/netlabs-home.conf ]; then   # what install.sh changed in systemd-resolved, put back
+        rm -f /etc/systemd/resolved.conf.d/netlabs-home.conf
+        if [ -e /etc/resolv.conf.netlabs-home ] || [ -L /etc/resolv.conf.netlabs-home ]; then rm -f /etc/resolv.conf; mv /etc/resolv.conf.netlabs-home /etc/resolv.conf; fi
+        systemctl try-restart systemd-resolved >/dev/null 2>&1 || true
+    fi
+}
 EOF
         cat > "$R/PKGBUILD" <<EOF
 pkgname=netlabs-home

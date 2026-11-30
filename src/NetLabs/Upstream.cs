@@ -63,7 +63,7 @@ public sealed class Upstream
             if (u.AbsolutePath == "/") u = new UriBuilder(u) { Path = "/dns-query" }.Uri;   // the path every DoH server uses
             return new(text, Kinds.Https, address, u.IdnHost, u.Port, u);
         }
-        if (text.Contains("://")) throw new FormatException($"{text}: Net Labs Home asks plain DNS (an address), tls:// or https:// servers.");
+        if (text.Contains("://")) throw new FormatException($"{text}: the upstream is plain DNS (an address), tls:// or https://.");
         // An address, with a port or without: 1.1.1.1, 1.1.1.1:53, 2606:4700::1111, [2606:4700::1111]:53.
         string addressText = text, portText = "53";
         if (text.StartsWith('[') && text.IndexOf(']') is int close and > 0)
