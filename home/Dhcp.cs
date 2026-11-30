@@ -19,6 +19,8 @@ public sealed class DhcpSettings
     public int LeaseHours { get; set; } = 24;
     /// <summary>Fixed addresses, one per line: "aa:bb:cc:dd:ee:ff 192.168.1.50".</summary>
     public string Fixed { get; set; } = "";
+    /// <summary>A second DNS server the devices are given after this one (a second Net Labs Home); empty: none.</summary>
+    public string SecondDns { get; set; } = "";
 }
 
 /// <summary>
@@ -37,7 +39,7 @@ public sealed class Dhcp(Store store) : IDisposable
     }
 
     /// <summary>The network the server gives addresses on, worked out from the settings and this machine's addresses.</summary>
-    public sealed record Net(IPAddress Server, IPAddress Mask, IPAddress Router, uint From, uint To, Dictionary<string, uint> Fixed, TimeSpan LeaseTime)
+    public sealed record Net(IPAddress Server, IPAddress Mask, IPAddress Router, uint From, uint To, Dictionary<string, uint> Fixed, TimeSpan LeaseTime, IPAddress? SecondDns = null)
     {
         public bool InPool(uint a) => a >= From && a <= To;
     }
@@ -81,6 +83,8 @@ public sealed class Dhcp(Store store) : IDisposable
                 if (s.Router.Trim().Length > 0) { if (!V4(s.Router, out router) || (Number(router) & mask) != network) return (null, "The router's address isn't on this network."); }
                 else router = p.GatewayAddresses.Select(g => g.Address).FirstOrDefault(g => g.AddressFamily == AddressFamily.InterNetwork && !g.Equals(IPAddress.Any));
                 if (router is null) return (null, "This server knows no router on that network: give the router's address.");
+                IPAddress? second = null;
+                if (s.SecondDns.Trim().Length > 0 && (!V4(s.SecondDns, out second) || second.Equals(u.Address))) return (null, "The second DNS server is another address, like 192.168.1.3.");
                 var fixedOnes = new Dictionary<string, uint>();
                 foreach (var (line, i) in s.Fixed.Split('\n').Select((l, i) => (l.Split('#')[0].Trim(), i)).Where(l => l.Item1.Length > 0))
                 {
@@ -90,7 +94,7 @@ public sealed class Dhcp(Store store) : IDisposable
                     if (fixedOnes.ContainsValue(Number(a)) && !fixedOnes.ContainsKey(mac)) return (null, $"Fixed addresses, line {i + 1}: {a} is another device's already.");
                     fixedOnes[mac] = Number(a);
                 }
-                return (new Net(u.Address, u.IPv4Mask, router, f, t, fixedOnes, TimeSpan.FromHours(s.LeaseHours)), null);
+                return (new Net(u.Address, u.IPv4Mask, router, f, t, fixedOnes, TimeSpan.FromHours(s.LeaseHours), second), null);
             }
         }
         return (null, "That range isn't on a network this server has an address on. (In Docker, DHCP needs the host's network: network_mode: host.)");
@@ -273,7 +277,8 @@ public sealed class Dhcp(Store store) : IDisposable
             }
             Put(1, n.Mask.GetAddressBytes());
             Put(3, n.Router.GetAddressBytes());
-            Put(6, n.Server.GetAddressBytes());   // the point of it all: this filter is their DNS server
+            // the point of it all: this filter is their DNS server (and the second one, when the first is down)
+            Put(6, n.SecondDns is { } second ? [.. n.Server.GetAddressBytes(), .. second.GetAddressBytes()] : n.Server.GetAddressBytes());
         }
         r[at] = 255;
         // Through its relay; to its own address when it has one; else to everyone, since it has no address to be reached at.

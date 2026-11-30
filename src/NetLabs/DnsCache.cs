@@ -13,6 +13,12 @@ public sealed class DnsCache
 {
     const long MaxBytes = 4 << 20;   // AdGuard Home's default size
     const uint MaxTtl = 86400;
+    /// <summary>
+    /// An answer past its time is still given, for up to 12 hours more, and marked stale so the server asks again behind
+    /// it (Net Labs Home's "answers kept while they are renewed"): no wait for a name asked once an hour.
+    /// </summary>
+    public volatile bool ServeStale;
+    const long StaleFor = 43200;
     readonly ConcurrentDictionary<string, Entry> entries = new();
     long bytes;
     public long Hits, Misses;
@@ -29,16 +35,27 @@ public sealed class DnsCache
     }
 
     /// <summary>The kept answer to this query, with its ID and TTLs made right, or null (none, expired, or bigger than maxSize).</summary>
-    public byte[]? Get(byte[] query, string name, int questionEnd, int maxSize)
+    public byte[]? Get(byte[] query, string name, int questionEnd, int maxSize) => Get(query, name, questionEnd, maxSize, out _, staleToo: false);
+
+    /// <summary>The same, and with <see cref="ServeStale"/> an answer past its time too, said to be stale (its TTLs then say 10 seconds).</summary>
+    public byte[]? Get(byte[] query, string name, int questionEnd, int maxSize, out bool stale) => Get(query, name, questionEnd, maxSize, out stale, staleToo: ServeStale);
+
+    byte[]? Get(byte[] query, string name, int questionEnd, int maxSize, out bool stale, bool staleToo)
     {
+        stale = false;
         string key = Key(name, query, questionEnd);
         if (!entries.TryGetValue(key, out var e)) { Interlocked.Increment(ref Misses); return null; }
         long age = (Environment.TickCount64 - e.Stored) / 1000;
         if (age >= e.Ttl)
         {
-            if (entries.TryRemove(new(key, e))) Interlocked.Add(ref bytes, -e.Answer.Length);
-            Interlocked.Increment(ref Misses);
-            return null;
+            if (!staleToo || age >= e.Ttl + StaleFor)
+            {
+                // kept for the stale window even when this asker doesn't take stale answers: another may
+                if (age >= e.Ttl + (ServeStale ? StaleFor : 0) && entries.TryRemove(new(key, e))) Interlocked.Add(ref bytes, -e.Answer.Length);
+                Interlocked.Increment(ref Misses);
+                return null;
+            }
+            stale = true;
         }
         if (e.Answer.Length > maxSize) return null;
         Interlocked.Increment(ref Hits);
@@ -47,7 +64,7 @@ public sealed class DnsCache
         r[2] = (byte)((r[2] & 0xFE) | (query[2] & 0x01));        // and its "recursion desired"
         query.AsSpan(12, questionEnd - 12).CopyTo(r.AsSpan(12)); // its question, letters as it asked them
         foreach (int at in e.TtlAt)
-            BinaryPrimitives.WriteUInt32BigEndian(r.AsSpan(at), (uint)Math.Max(0, BinaryPrimitives.ReadUInt32BigEndian(r.AsSpan(at)) - age));
+            BinaryPrimitives.WriteUInt32BigEndian(r.AsSpan(at), (uint)Math.Max(stale ? 10 : 0, BinaryPrimitives.ReadUInt32BigEndian(r.AsSpan(at)) - age));
         return r;
     }
 
@@ -83,7 +100,7 @@ public sealed class DnsCache
     {
         long now = Environment.TickCount64;
         foreach (var (key, e) in entries)
-            if ((now - e.Stored) / 1000 >= e.Ttl && entries.TryRemove(new(key, e))) Interlocked.Add(ref bytes, -e.Answer.Length);
+            if ((now - e.Stored) / 1000 >= e.Ttl + (ServeStale ? StaleFor : 0) && entries.TryRemove(new(key, e))) Interlocked.Add(ref bytes, -e.Answer.Length);
         if (Interlocked.Read(ref bytes) > MaxBytes) Clear();
     }
 

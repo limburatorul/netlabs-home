@@ -60,7 +60,7 @@ public sealed class EncryptedDns(Store store, DnsFilter dns) : IDisposable
     public static bool IsPath(string value) => value.Trim().Length > 0 && !value.TrimStart().StartsWith("-----BEGIN", StringComparison.Ordinal);
 
     /// <summary>The certificate and its chain from the settings; throws with the reason when they don't read.</summary>
-    static (X509Certificate2 Leaf, X509Certificate2Collection Chain) Load(EncryptedSettings s)
+    public static (X509Certificate2 Leaf, X509Certificate2Collection Chain) Load(EncryptedSettings s)
     {
         string cert = Pem(s.Certificate);
         using var ephemeral = X509Certificate2.CreateFromPem(cert, Pem(s.Key));
@@ -159,9 +159,57 @@ public sealed class EncryptedDns(Store store, DnsFilter dns) : IDisposable
     /// </summary>
     (bool Allowed, string? Profile) Who(IPAddress from, string? token)
     {
-        var device = token is { Length: > 0 } ? store.Read(c => c.Encrypted.Away.FirstOrDefault(d => CryptographicOperations.FixedTimeEquals(
-            System.Text.Encoding.ASCII.GetBytes(d.Token), System.Text.Encoding.ASCII.GetBytes(token.ToLowerInvariant())))) : null;
+        var device = AwayOf(token);
         return (device is not null || store.Allows(from), device?.Profile);
+    }
+
+    /// <summary>The device away from home this token is for, or null.</summary>
+    public AwayDevice? AwayOf(string? token) => token is { Length: > 0 } ? store.Read(c => c.Encrypted.Away.FirstOrDefault(d => CryptographicOperations.FixedTimeEquals(
+        System.Text.Encoding.ASCII.GetBytes(d.Token), System.Text.Encoding.ASCII.GetBytes(token.ToLowerInvariant())))) : null;
+
+    /// <summary>
+    /// A configuration profile for iPhone, iPad and Mac: their DNS set to this server's DNS over HTTPS, with a device's
+    /// token (it keeps its settings away from home) or without (the home's). Null when encrypted DNS isn't running.
+    /// </summary>
+    public string? AppleProfile(AwayDevice? device)
+    {
+        if (!Running || Names.FirstOrDefault()?.TrimStart('*', '.') is not { Length: > 0 } name) return null;
+        int port = store.Read(c => c.Encrypted.HttpsPort);
+        string url = $"https://{name}{(port == 443 ? "" : ":" + port)}/dns-query" + (device is null ? "" : "/" + device.Token);
+        string id = Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(url)))[..32];   // the same address, the same profile: installing again replaces it
+        static string Uuid(string hex) => new Guid(Convert.FromHexString(hex)).ToString().ToUpperInvariant();
+        static string X(string s) => System.Security.SecurityElement.Escape(s);
+        string title = "Net Labs Home" + (device is null ? "" : " · " + device.Name);
+        return $"""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            <plist version="1.0">
+            <dict>
+              <key>PayloadContent</key>
+              <array>
+                <dict>
+                  <key>DNSSettings</key>
+                  <dict>
+                    <key>DNSProtocol</key><string>HTTPS</string>
+                    <key>ServerURL</key><string>{X(url)}</string>
+                  </dict>
+                  <key>PayloadDisplayName</key><string>{X(title)}</string>
+                  <key>PayloadIdentifier</key><string>app.protagonistlabs.netlabs-home.dns.{id}</string>
+                  <key>PayloadType</key><string>com.apple.dnsSettings.managed</string>
+                  <key>PayloadUUID</key><string>{Uuid(id)}</string>
+                  <key>PayloadVersion</key><integer>1</integer>
+                </dict>
+              </array>
+              <key>PayloadDescription</key><string>{X("Sends this device's DNS to Net Labs Home at " + name + ", encrypted.")}</string>
+              <key>PayloadDisplayName</key><string>{X(title)}</string>
+              <key>PayloadIdentifier</key><string>app.protagonistlabs.netlabs-home.{id}</string>
+              <key>PayloadRemovalDisallowed</key><false/>
+              <key>PayloadType</key><string>Configuration</string>
+              <key>PayloadUUID</key><string>{Uuid(id[16..] + id[..16])}</string>
+              <key>PayloadVersion</key><integer>1</integer>
+            </dict>
+            </plist>
+            """;
     }
 
     static IPAddress Unmapped(IPAddress? a) => a is null ? IPAddress.None : a.IsIPv4MappedToIPv6 ? a.MapToIPv4() : a;

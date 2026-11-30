@@ -25,7 +25,8 @@ public sealed class HomeStats
 
     public List<Day> Days { get; set; } = [];
 
-    const int KeepDays = 30, DevicesPerDay = 2000;
+    const int DevicesPerDay = 2000;
+    static int KeepDays => DnsStats.KeepDays;
     static readonly string File_ = Path.Combine(Store.Folder, "stats-home.json");
     readonly Lock gate = new();
 

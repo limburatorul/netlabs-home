@@ -6,6 +6,14 @@ using System.Text.Json;
 namespace NetLabsHome;
 
 /// <summary>What Net Labs Home keeps: the admin password's hash, the keys Net Labs uses to manage it, the settings.</summary>
+public sealed class FollowSettings
+{
+    /// <summary>The other server's address, like http://192.168.1.2:3000; empty: none.</summary>
+    public string Url { get; set; } = "";
+    /// <summary>A key made on it (Settings → Keys). Never given back.</summary>
+    public string Key { get; set; } = "";
+}
+
 public sealed class Config
 {
     public string? PasswordHash { get; set; }
@@ -48,9 +56,35 @@ public sealed class Config
     public List<CustomService> CustomServices { get; set; } = [];
     /// <summary>Names asked of another server, one per line: "lan 192.168.1.1" asks the router for every name under .lan.</summary>
     public string Forwards { get; set; } = "";
+    /// <summary>Where word is sent (a web address, mail), and about what.</summary>
+    public NotifySettings Notify { get; set; } = new();
+    /// <summary>The devices seen so far, by MAC address or address: one not here is new to the network.</summary>
+    public HashSet<string> SeenDevices { get; set; } = [];
+    /// <summary>When devices began to be noted: for its first hour the filter only learns who is there.</summary>
+    public DateTime? SeenSince { get; set; }
+    /// <summary>How the filter asks and answers, and its own protections.</summary>
+    public DnsOptions Dns { get; set; } = new();
     public EncryptedSettings Encrypted { get; set; } = new();
     public DhcpSettings Dhcp { get; set; } = new();
-    public static readonly int[] LogDayChoices = [0, 1, 7, 30, 90];
+    public static readonly int[] LogDayChoices = [0, 1, 7, 30, 90, 180, 365];
+    /// <summary>Another Net Labs Home whose settings this one takes (a second server for when the first is down); none: its own.</summary>
+    public FollowSettings Follow { get; set; } = new();
+    /// <summary>A certificate from Let's Encrypt for Encrypted DNS: the name, and how the name is proven.</summary>
+    public AcmeSettings Acme { get; set; } = new();
+    /// <summary>Router advertisements (RDNSS) tell the home's IPv6 devices to use this server.</summary>
+    public bool Ipv6Dns { get; set; }
+    /// <summary>The secret of the two-step sign-in (base32, as authenticator apps take it); none: the password alone.</summary>
+    public string? TotpSecret { get; set; }
+    /// <summary>The page also over HTTPS on this port, with Encrypted DNS's certificate; 0: not. Read at the start.</summary>
+    public int HttpsPort { get; set; }
+    /// <summary>Days the dashboard's numbers are kept: 30 or 90.</summary>
+    public int StatsDays { get; set; } = 30;
+    /// <summary>The query log is kept without the devices' addresses.</summary>
+    public bool AnonymizeLog { get; set; }
+    /// <summary>Devices of the home network that get no answer: addresses or ranges (192.168.1.50, 192.168.2.0/24).</summary>
+    public List<string> BlockedClients { get; set; } = [];
+    /// <summary>Filter lists that are not for everyone: only the profiles that pick them (by their addresses).</summary>
+    public HashSet<string> ProfileLists { get; set; } = [];
     const string HaGeZi = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/";
 }
 
@@ -70,6 +104,7 @@ public sealed class Store
 {
     public static readonly string Folder = Environment.GetEnvironmentVariable("STATE_DIRECTORY") is { Length: > 0 } s
         ? (OperatingSystem.IsWindows() ? s : s.Split(':')[0])   // systemd lists several folders with ':' between them
+        : OperatingSystem.IsWindows() ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Net Labs Home")
         : Path.Combine(AppContext.BaseDirectory, "data");
     static readonly string File_ = Path.Combine(Folder, "config.json");
     static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
@@ -130,6 +165,47 @@ public sealed class Store
         return CryptographicOperations.FixedTimeEquals(got, Convert.FromBase64String(c.PasswordHash));
     }
 
+    // ---------------- the second step: a code from an authenticator app (RFC 6238) ----------------
+
+    const string Base32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+    public static string NewTotpSecret() => RandomNumberGenerator.GetString(Base32, 32);
+
+    static byte[] FromBase32(string text)
+    {
+        var bytes = new List<byte>();
+        int buffer = 0, bits = 0;
+        foreach (char c in text.ToUpperInvariant().Where(c => Base32.Contains(c)))
+        {
+            buffer = (buffer << 5) | Base32.IndexOf(c); bits += 5;
+            if (bits >= 8) { bits -= 8; bytes.Add((byte)(buffer >> bits)); buffer &= (1 << bits) - 1; }
+        }
+        return [.. bytes];
+    }
+
+    /// <summary>The six digits for a secret at a moment (30-second steps, HMAC-SHA1, as the apps do).</summary>
+    public static string TotpCode(string secret, DateTime utc, int stepsOff = 0)
+    {
+        long step = new DateTimeOffset(utc).ToUnixTimeSeconds() / 30 + stepsOff;
+        byte[] counter = BitConverter.GetBytes(step);
+        if (BitConverter.IsLittleEndian) Array.Reverse(counter);
+        byte[] hash = HMACSHA1.HashData(FromBase32(secret), counter);
+        int at = hash[^1] & 0x0F;
+        int number = ((hash[at] & 0x7F) << 24) | (hash[at + 1] << 16) | (hash[at + 2] << 8) | hash[at + 3];
+        return (number % 1_000_000).ToString("D6");
+    }
+
+    /// <summary>The code is this moment's, or the step before or after (clocks differ a little).</summary>
+    public static bool TotpMatches(string secret, string? code)
+    {
+        string typed = new((code ?? "").Where(char.IsAsciiDigit).ToArray());
+        if (typed.Length != 6) return false;
+        bool ok = false;
+        foreach (int off in new[] { -1, 0, 1 })
+            ok |= CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(TotpCode(secret, DateTime.UtcNow, off)), Encoding.ASCII.GetBytes(typed));
+        return ok;
+    }
+
     // ---------------- keys for Net Labs ----------------
 
     /// <summary>A new key under that name (replacing one of the same name); the key itself is returned once, never kept.</summary>
@@ -169,6 +245,29 @@ public sealed class Store
         IPNetwork.Parse("169.254.0.0/16"), IPNetwork.Parse("100.64.0.0/10"),
         IPNetwork.Parse("::1/128"), IPNetwork.Parse("fc00::/7"), IPNetwork.Parse("fe80::/10"),
     ];
+
+    /// <summary>Addresses and ranges as typed, one per line; null when one doesn't read.</summary>
+    public static List<string>? Ranges(string text)
+    {
+        var found = new List<string>();
+        foreach (string line in text.Split('\n').Select(l => l.Split('#')[0].Trim()).Where(l => l.Length > 0))
+        {
+            if (IPAddress.TryParse(line, out var one)) found.Add(one.ToString());
+            else if (IPNetwork.TryParse(line, out var range)) found.Add(range.ToString());
+            else return null;
+        }
+        return found.Count <= 200 ? found.Distinct().ToList() : null;
+    }
+
+    /// <summary>A device set to get no answer from the filter (the page still opens for it: the list is not a lock on the one who keeps it).</summary>
+    public bool Refuses(IPAddress? address)
+    {
+        if (address is null || IPAddress.IsLoopback(address)) return false;
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        foreach (string entry in Config.BlockedClients)
+            if (IPAddress.TryParse(entry, out var one) ? one.Equals(address) : IPNetwork.TryParse(entry, out var range) && range.Contains(address)) return true;
+        return false;
+    }
 
     public bool Allows(IPAddress? address)
     {

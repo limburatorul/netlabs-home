@@ -44,16 +44,40 @@ public sealed class Policy
     public List<Hours> ServiceHours { get; set; } = [];
     /// <summary>Hours without internet: every name is blocked in them.</summary>
     public List<Hours> Offline { get; set; } = [];
+    /// <summary>The filter lists kept for the profiles that pick them (Filters: "for the profiles that choose it"), by address.</summary>
+    public List<string> OwnLists { get; set; } = [];
+    /// <summary>Upstream servers of this profile's own, in place of everyone's (a family resolver for the children): none, everyone's.</summary>
+    public List<string> Upstreams { get; set; } = [];
+    /// <summary>Minutes a day for a service, by its id: past them it is blocked until midnight. An estimate (see Usage).</summary>
+    public Dictionary<string, int> Limits { get; set; } = [];
     /// <summary>The services and the hours without internet lifted until then ("half an hour more"); the lists stay.</summary>
     public DateTime? LiftedUntil { get; set; }
+    /// <summary>Whose this is, for the day's usage: "home", or the profile's id. Set when the policies are read, not kept.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string Key { get; set; } = "home";
+
+    /// <summary>A copy with the lifting changed: the DNS path reads the policy it has without a lock, so it is swapped, not changed.</summary>
+    public Policy With(DateTime? until)
+    {
+        var copy = (Policy)MemberwiseClone();
+        copy.LiftedUntil = until;
+        return copy;
+    }
 
     /// <summary>Null when it reads, else what is wrong with it; the services known are this server's, or a backup's own.</summary>
     public string? Problem(Func<string, bool>? known = null) =>
         Services is not { Count: <= 1000 } || Services.Any(s => s is null || !(known ?? NetLabsHome.Services.Known)(s)) ? "A blocked service isn't one this server knows."
         : Categories is not { Count: <= 20 } || Categories.Any(c => c is null || !NetLabsHome.Categories.All.Any(k => k.Id == c)) ? "A blocked category isn't one this server knows."
+        : Limits is not { Count: <= 100 } || Limits.Any(l => !(known ?? NetLabsHome.Services.Known)(l.Key) || l.Value is < 1 or > 1440) ? "A daily limit is for a service this server knows, from 1 to 1440 minutes."
+        : OwnLists is not { Count: <= 200 } || OwnLists.Any(l => l is not { Length: > 0 and <= 2000 }) ? "The profile's lists don't read."
+        : Upstreams is not { Count: <= 4 } || Upstreams.Any(u => !ReadsAsUpstream(u)) ? "The profile's upstream servers: up to 4, each an address, tls://… or https://…."
         : ServiceHours is not { Count: <= 20 } || Offline is not { Count: <= 20 } || ServiceHours.Concat(Offline).Any(h => h is not { Reads: true })
             ? "Hours are two times like 22:00 and 07:00, and days of the week; up to 20 of them."
         : null;
+
+    static bool ReadsAsUpstream(string? text)
+    {
+        try { return text is not null && NetLabs.Upstream.Parse(text) is not null; } catch (FormatException) { return false; }
+    }
 
     public const string OfflineList = "Hours without internet";
 
@@ -77,6 +101,28 @@ public static class Categories
     [
         new("adult", "Adult sites", HaGeZi + "nsfw.txt"),
         new("gambling", "Gambling", HaGeZi + "gambling.txt"),
+        new("bypass", "Ways around the filter (VPN, proxy, Tor, other DNS)", HaGeZi + "doh-vpn-proxy-bypass.txt"),
+        new("piracy", "Piracy", HaGeZi + "anti.piracy.txt"),
+        new("dating", "Dating", "https://raw.githubusercontent.com/olbat/ut1-blacklists/master/blacklists/dating/domains"),
+        new("drugs", "Drugs", "https://blocklistproject.github.io/Lists/alt-version/drugs-nl.txt"),
+        new("scams", "Scams", "https://blocklistproject.github.io/Lists/alt-version/scam-nl.txt"),
+    ];
+
+    /// <summary>Lists ready to add to the filter lists with one pick: the devices' own telemetry, by maker, and a few well known ones.</summary>
+    public static readonly (string Name, string Source)[] Ready =
+    [
+        ("Windows and Office telemetry (HaGeZi)", HaGeZi + "native.winoffice.txt"),
+        ("Apple telemetry (HaGeZi)", HaGeZi + "native.apple.txt"),
+        ("Samsung telemetry (HaGeZi)", HaGeZi + "native.samsung.txt"),
+        ("Xiaomi telemetry (HaGeZi)", HaGeZi + "native.xiaomi.txt"),
+        ("Huawei telemetry (HaGeZi)", HaGeZi + "native.huawei.txt"),
+        ("Amazon devices telemetry (HaGeZi)", HaGeZi + "native.amazon.txt"),
+        ("LG webOS TVs telemetry (HaGeZi)", HaGeZi + "native.lgwebos.txt"),
+        ("Roku telemetry (HaGeZi)", HaGeZi + "native.roku.txt"),
+        ("TikTok's own tracking (HaGeZi)", HaGeZi + "native.tiktok.txt"),
+        ("Link shorteners (HaGeZi)", HaGeZi + "urlshortener.txt"),
+        ("OISD big", "https://big.oisd.nl"),
+        ("Steven Black's hosts", "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"),
     ];
 }
 
@@ -106,7 +152,12 @@ public sealed class Policies(Policy home, Dictionary<string, Policy> byProfile, 
         (mac is not null && devices.TryGetValue(mac, out var id)) || (address is not null && devices.TryGetValue(address, out id)) ? Profile(id) : home;
     public Policy Profile(string id) => byProfile.GetValueOrDefault(id, home);
 
-    public static Policies Of(Config c) => new(c.Home, c.Profiles.ToDictionary(p => p.Id, p => p.Policy), new(c.Devices));
+    public static Policies Of(Config c)
+    {
+        c.Home.Key = "home";
+        foreach (var p in c.Profiles) p.Policy.Key = p.Id;
+        return new(c.Home, c.Profiles.ToDictionary(p => p.Id, p => p.Policy), new(c.Devices));
+    }
 }
 
 /// <summary>

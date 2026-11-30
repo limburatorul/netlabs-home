@@ -6,6 +6,7 @@
 <title>Net Labs Home</title>
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/app.css">
+<script src="/lang.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
@@ -26,6 +27,9 @@
     <form id="login" hidden>
       <label>Password
         <input id="login-password" type="password" autocomplete="current-password" required>
+      </label>
+      <label id="login-code-row" hidden>Code from the authenticator app
+        <input id="login-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}">
       </label>
       <p class="error" id="login-error" role="alert"></p>
       <button class="primary" type="submit">Sign in</button>
@@ -71,9 +75,15 @@
           <button role="radio" data-days="1" aria-checked="true">Today</button>
           <button role="radio" data-days="7" aria-checked="false">7 days</button>
           <button role="radio" data-days="30" aria-checked="false">30 days</button>
+          <button role="radio" data-days="90" aria-checked="false" id="seg-90" hidden>90 days</button>
         </div>
       </div>
       <p id="dns-state" class="state" role="status"></p>
+      <div class="card" id="requests-card" hidden>
+        <h3>Asked to be opened</h3>
+        <p class="muted">A device at home asked for these on its <code>/ask</code> page. Yes opens it; No just clears the request.</p>
+        <ul id="requests" class="list"></ul>
+      </div>
       <div class="tiles">
         <div class="card tile c-blue"><i class="orb" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6h5"/></svg></i><span>Queries</span><b id="t-queries">…</b><small id="t-allowed"></small><svg class="spark" id="s-queries" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"></svg></div>
         <div class="card tile c-red"><i class="orb" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5 5 6v5.5c0 4.2 2.8 7.6 7 9 4.2-1.4 7-4.8 7-9V6z"/><path d="m9.5 9.5 5 5m0-5-5 5"/></svg></i><span>Blocked</span><b id="t-blocked">…</b><small id="t-share"></small><svg class="spark" id="s-blocked" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"></svg></div>
@@ -131,7 +141,7 @@
         <div class="card">
           <div class="head"><h3>Filter lists</h3><button id="update-all">Update all</button></div>
           <table class="table" aria-label="Filter lists">
-            <thead><tr><th scope="col">On</th><th scope="col">List</th><th scope="col" class="num">Rules</th><th scope="col">Updated</th><th scope="col"><span class="sr">Remove</span></th></tr></thead>
+            <thead><tr><th scope="col">On</th><th scope="col">List</th><th scope="col" class="num">Rules</th><th scope="col">Updated</th><th scope="col">For</th><th scope="col"><span class="sr">Remove</span></th></tr></thead>
             <tbody id="lists"></tbody>
           </table>
           <form id="add-form" class="add">
@@ -139,6 +149,11 @@
               <textarea id="add-sources" rows="3" spellcheck="false" placeholder="https://example.com/list.txt, https://example.org/hosts"></textarea>
               <small>Paste as many addresses as you like, one per line or separated by commas. Each list is named from its own title.</small>
             </label>
+            <div class="row ready">
+              <label class="sr" for="ready-list">A ready-made list</label>
+              <select id="ready-list"></select>
+              <button type="button" id="ready-add">Add it</button>
+            </div>
             <p class="error" id="add-error" role="alert"></p>
             <p class="ok" id="add-ok" role="status"></p>
             <button class="primary" type="submit">Add</button>
@@ -161,11 +176,16 @@
             <dt><code>|example.org^</code></dt><dd>blocks that name only</dd>
             <dt><code>0.0.0.0 example.org</code></dt><dd>a hosts-file line: blocks that name only</dd>
             <dt><code>||ad*.example.org^</code></dt><dd><code>*</code> stands for anything</dd>
+            <dt><code>||zip^</code></dt><dd>blocks a whole ending: every name under <code>.zip</code></dd>
             <dt><code>||example.org^$important</code></dt><dd>blocks even where an <code>@@</code> rule allows; <code>@@||example.org^$important</code> wins over everything</dd>
             <dt><code>/^ads?[0-9]*\./</code></dt><dd>a regular expression</dd>
+            <dt><code>||example.org^$client=192.168.1.20|'Kids tablet'</code></dt><dd>only for those devices: an address, a range like 192.168.1.0/24, or a name given on Clients; <code>~</code> in front for all but it</dd>
+            <dt><code>||example.org^$dnstype=AAAA</code></dt><dd>only that kind of query (<code>~A</code>: all but A)</dd>
+            <dt><code>||example.org^$denyallow=cdn.example.org</code></dt><dd>example.org and the names under it, but not that one</dd>
+            <dt><code>||example.org^$dnsrewrite=192.168.1.10</code></dt><dd>answered with that address, or with a name; also <code>NXDOMAIN;;</code>, <code>REFUSED;;</code>, <code>NOERROR;A;1.2.3.4</code></dd>
             <dt><code>! a note</code> <code># a note</code></dt><dd>comments</dd>
           </dl>
-          <p class="muted small">Rules with other <code>$</code> modifiers (<code>$client</code>, <code>$dnsrewrite</code>, <code>$ctag</code>) aren't read: they are skipped, not half-applied.</p>
+          <p class="muted small">Rules with other <code>$</code> modifiers (<code>$ctag</code>, <code>$badfilter</code>) aren't read: they are skipped, not half-applied.</p>
         </form>
         <form class="card" id="check-form">
           <h3>Check a name</h3>
@@ -188,11 +208,37 @@
               <textarea id="upstream-servers" rows="6" spellcheck="false" placeholder="https://1.1.1.1/dns-query&#10;tls://dns.quad9.net&#10;9.9.9.9"></textarea>
               <small>Asked for every name the lists don't block, in order; the next one when a server doesn't answer.
                 <code>https://…</code> (DNS over HTTPS) and <code>tls://…</code> (DNS over TLS) are encrypted: your internet provider doesn't see the names.
-                A plain address like <code>9.9.9.9</code> isn't. An encrypted server's own address is asked of Quad9 and Cloudflare.</small>
+                A plain address like <code>9.9.9.9</code> isn't. An encrypted server's own address is asked of Quad9 and Cloudflare.
+                <code>recursive</code> asks no provider: each name is found from the root servers down, from this server (as Pi-hole with Unbound does).</small>
             </label>
+            <p class="state bad" id="upstream-state" role="status"></p>
             <p class="error" id="upstream-error" role="alert"></p>
             <p class="ok" id="upstream-ok" role="status"></p>
             <button class="primary" type="submit">Use them</button>
+          </form>
+          <form class="card" id="options-form">
+            <h3>How it asks and answers</h3>
+            <label class="check"><input type="checkbox" id="opt-race"> Ask every upstream server at once and take the first answer</label>
+            <p class="muted small">Faster on a slow day; each server then sees every name, not only the first one.</p>
+            <label class="check"><input type="checkbox" id="opt-stale"> Give a kept answer at once while it is asked again</label>
+            <p class="muted small">A name asked now and then is answered without a wait, from an answer up to 12 hours past its time.</p>
+            <label>Fallback servers, one per line
+              <textarea id="opt-fallback" rows="2" spellcheck="false" placeholder="9.9.9.9"></textarea>
+              <small>Asked only when none of the upstream servers answers, so the home keeps its internet.</small>
+            </label>
+            <label>A blocked name is answered
+              <select id="opt-block"><option value="0">with 0.0.0.0 (as AdGuard Home does)</option><option value="1">as a name that doesn't exist (NXDOMAIN)</option><option value="2">as refused</option></select>
+            </label>
+            <h3 class="later">Protections</h3>
+            <label class="check"><input type="checkbox" id="opt-lookalike"> Block names made to look like others</label>
+            <p class="muted small">Such as <code>аррӏе.com</code>, written in Cyrillic letters drawn like Latin ones.</p>
+            <label class="check"><input type="checkbox" id="opt-rebinding"> Block answers that point a name on the internet at an address of a home network (DNS rebinding)</label>
+            <p class="muted small">Plex and some routers' own names do this honestly: open them with <code>@@||name^</code>, or have your own domain asked of your router, under Names asked of another server.</p>
+            <label class="check"><input type="checkbox" id="opt-version"> Look for a new version once a day</label>
+            <p class="muted small">It reads the package list at protagonistlabs.app; nothing about this server is sent.</p>
+            <p class="error" id="options-error" role="alert"></p>
+            <p class="ok" id="options-ok" role="status"></p>
+            <button class="primary" type="submit">Save</button>
           </form>
           <form class="card" id="forwards-form">
             <h3>Names asked of another server</h3>
@@ -240,13 +286,24 @@
           (its profile then stays with it when its address changes), else by its address.</p>
         <div id="profile-devices" class="svc-grid"></div>
         <label class="check"><input type="checkbox" id="policy-lists"> The filter lists apply to its devices</label>
+        <div id="profile-lists"></div>
+        <label>Upstream DNS servers of its own <span class="muted">(empty: everyone's; a family resolver here answers only its devices)</span>
+          <textarea id="profile-upstreams" rows="2" spellcheck="false" placeholder="https://family.cloudflare-dns.com/dns-query"></textarea>
+        </label>
       </div>
       <div class="card">
         <h3>Hours and search</h3>
+        <div class="row presets">
+          <span class="muted">Start from an age:</span>
+          <button type="button" data-preset="small">Under 8</button>
+          <button type="button" data-preset="child">8 to 12</button>
+          <button type="button" data-preset="teen">Teen</button>
+        </div>
         <div id="hours-offline"></div>
         <div id="hours-services"></div>
         <label class="check"><input type="checkbox" id="policy-safe"> Safe search on Google, Bing, DuckDuckGo and YouTube</label>
         <div id="policy-categories"></div>
+        <div id="policy-limits"></div>
         <div class="row lift">
           <span id="lift-state" role="status"></span>
           <label class="sr" for="lift-for">Lift the blocks for</label>
@@ -286,7 +343,7 @@
         <label class="inline">Keep the log
           <select id="log-days">
             <option value="0">only the last 1,000 queries</option><option value="1">1 day</option><option value="7">7 days</option>
-            <option value="30">30 days</option><option value="90">90 days</option>
+            <option value="30">30 days</option><option value="90">90 days</option><option value="180">180 days</option><option value="365">1 year</option>
           </select>
         </label>
         <button id="log-clear">Clear the log</button>
@@ -302,10 +359,10 @@
 
     <section id="page-clients" data-title="Clients" hidden>
       <h2>Clients</h2>
-      <p class="muted">The devices that asked since Net Labs Home started, named as your router knows them or as you name them here. Pick one to see its queries.</p>
+      <p class="muted">Every device this server has seen, named as your router knows it or as you name it here, with when it first and last asked. The counts are since Net Labs Home started. Pick one to see its queries.</p>
       <div class="card flush">
         <table class="table" aria-label="Clients">
-          <thead><tr><th scope="col">Device</th><th scope="col">Address</th><th scope="col" class="num">Queries</th><th scope="col" class="num">Blocked</th><th scope="col">Last asked</th><th scope="col"><span class="sr">Rename</span></th><th scope="col">Profile</th></tr></thead>
+          <thead><tr><th scope="col">Device</th><th scope="col">Address</th><th scope="col" class="num">Queries</th><th scope="col" class="num">Blocked</th><th scope="col">First seen</th><th scope="col">Last asked</th><th scope="col"><span class="sr">Rename</span></th><th scope="col">Profile</th></tr></thead>
           <tbody id="clients"></tbody>
         </table>
       </div>
@@ -313,6 +370,11 @@
 
     <section id="page-settings" data-title="Settings" hidden>
       <h2>Settings</h2>
+      <div class="card">
+        <h3>Language</h3>
+        <label class="inline">This page in <select id="language"></select></label>
+        <p class="muted">Translated by machine, not yet checked by people who speak them. Kept in this browser only; the page follows the browser's language until one is picked.</p>
+      </div>
       <form class="card" id="password-form">
         <h3>Password</h3>
         <label>Current password <input id="pw-current" type="password" autocomplete="current-password" required></label>
@@ -322,9 +384,63 @@
         <button class="primary" type="submit">Change the password</button>
       </form>
 
+      <div class="card" id="totp-card">
+        <h3>Two-step sign-in</h3>
+        <p class="muted">Besides the password, a six-digit code from an authenticator app (Aegis, Google Authenticator, a password manager).
+          If the app is lost, remove the line "TotpSecret" from this server's settings file and start Net Labs Home again.</p>
+        <p class="state" id="totp-state" role="status"></p>
+        <button type="button" id="totp-start">Turn it on…</button>
+        <div id="totp-new" class="key-new" hidden>
+          <p>Add this secret to the app, or <a id="totp-uri">open it in the app on this device</a>, then type the code it shows.</p>
+          <code id="totp-secret"></code>
+          <form id="totp-form" class="row">
+            <input id="totp-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required aria-label="The code the app shows" placeholder="123456">
+            <button class="primary" type="submit">Confirm</button>
+          </form>
+        </div>
+        <form id="totp-off-form" class="row" hidden>
+          <input id="totp-off-password" type="password" autocomplete="current-password" required aria-label="Password, to turn the second step off" placeholder="Password">
+          <button type="submit">Turn it off</button>
+        </form>
+        <p class="error" id="totp-error" role="alert"></p>
+      </div>
+
+      <form class="card" id="follow-form">
+        <h3>A second server</h3>
+        <p class="muted">For when this server is down: a second Net Labs Home that takes the settings of the first every minute.
+          On the second one, give the first one's address and a key made on the first (Settings → Keys). Then give the devices both servers as DNS:
+          in the router, or in DHCP below. The second one's own changes are replaced by the first one's; its password, keys, certificate and DHCP stay its own.</p>
+        <label>Follow the server at <input id="fl-url" type="url" placeholder="http://192.168.1.2:3000" maxlength="300" spellcheck="false"></label>
+        <label>Key made there <input id="fl-key" type="password" autocomplete="off" maxlength="300"></label>
+        <small class="muted" id="fl-note"></small>
+        <p class="state" id="fl-state" role="status"></p>
+        <p class="error" id="fl-error" role="alert"></p>
+        <div class="row"><button class="primary" type="submit">Save</button><button type="button" id="fl-stop">Stop following</button></div>
+      </form>
+
+      <form class="card" id="access-form">
+        <h3>Who may ask, and what is kept</h3>
+        <label>Networks outside the home that may ask <span class="muted">(ranges, one per line)</span>
+          <textarea id="ac-allowed" rows="2" spellcheck="false" placeholder="203.0.113.0/24"></textarea>
+        </label>
+        <label>Devices that get no answer <span class="muted">(addresses or ranges, one per line)</span>
+          <textarea id="ac-blocked" rows="2" spellcheck="false" placeholder="192.168.1.66"></textarea>
+        </label>
+        <label class="inline">Keep the dashboard's numbers
+          <select id="ac-stats"><option value="30">30 days</option><option value="90">90 days</option></select>
+        </label>
+        <label class="check"><input type="checkbox" id="ac-anon"> Keep the query log without the devices' addresses</label>
+        <label class="inline">This page over HTTPS on port <input id="ac-https" type="number" min="0" max="65535"></label>
+        <small class="muted" id="ac-https-note">0 for none. It uses the certificate of Encrypted DNS below, and applies when Net Labs Home starts again.</small>
+        <p class="error" id="ac-error" role="alert"></p>
+        <p class="ok" id="ac-ok" role="status"></p>
+        <button class="primary" type="submit">Save</button>
+      </form>
+
       <div class="card">
         <h3>Keys for Net Labs</h3>
-        <p class="muted">Net Labs, on Windows or Linux, manages this filter from its own window with a key. Make one for each PC, paste it there, and remove it here to take that PC's access away.</p>
+        <p class="muted">Net Labs, on Windows or Linux, manages this filter from its own window with a key. Make one for each PC, paste it there, and remove it here to take that PC's access away.
+          A key also lets Prometheus read the numbers, at <code>/api/v1/metrics</code> with the key as its bearer token.</p>
         <form id="key-form" class="row">
           <input id="key-name" placeholder="The PC it is for" maxlength="60" required aria-label="Name of the new key">
           <button class="primary" type="submit">Make a key</button>
@@ -336,6 +452,36 @@
         </div>
         <ul id="keys" class="list"></ul>
       </div>
+
+      <form class="card" id="notify-form">
+        <h3>Notifications</h3>
+        <p class="muted">Word from Net Labs Home, sent your way: to a web address it posts to (an <a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a> topic, a chat's webhook), or by mail through your own mail server.
+          Children can ask for a blocked site at <code>http://<span class="here"></span>/ask</code>; requests show on the Dashboard.</p>
+        <label>Web address <input id="nt-webhook" type="url" placeholder="https://ntfy.sh/a-topic-only-you-know" maxlength="500" spellcheck="false"></label>
+        <div class="row ports">
+          <label class="inline">Mail server <input id="nt-host" placeholder="smtp.example.com" maxlength="200" spellcheck="false"></label>
+          <label class="inline">port <input id="nt-port" type="number" min="1" max="65535"></label>
+        </div>
+        <div class="row ports">
+          <label class="inline">User <input id="nt-user" autocomplete="off" maxlength="200" spellcheck="false"></label>
+          <label class="inline">Password <input id="nt-password" type="password" autocomplete="new-password" maxlength="500"></label>
+        </div>
+        <small id="nt-password-note" class="muted"></small>
+        <div class="row ports">
+          <label class="inline">From <input id="nt-from" type="email" maxlength="200"></label>
+          <label class="inline">To <input id="nt-to" type="email" maxlength="200"></label>
+        </div>
+        <p class="muted small">Mail goes over STARTTLS, the way port 587 works.</p>
+        <label class="check"><input type="checkbox" id="nt-new"> When a device asks for the first time</label>
+        <label class="check"><input type="checkbox" id="nt-requests"> When a device asks for something to be opened</label>
+        <label class="check"><input type="checkbox" id="nt-digest"> The week's numbers, on Monday morning</label>
+        <label>A device new to the network is put in
+          <select id="nt-quarantine"></select>
+        </label>
+        <p class="error" id="nt-error" role="alert"></p>
+        <p class="ok" id="nt-ok" role="status"></p>
+        <div class="row"><button class="primary" type="submit">Save</button><button type="button" id="nt-test">Send a test</button></div>
+      </form>
 
       <form class="card" id="enc-form">
         <h3>Encrypted DNS for the devices</h3>
@@ -353,7 +499,24 @@
           <label class="inline">DNS over TLS on port <input id="enc-tls" type="number" min="1" max="65535" required></label>
           <label class="inline">DNS over HTTPS on port <input id="enc-https" type="number" min="1" max="65535" required></label>
         </div>
+        <details class="acme" id="acme">
+          <summary>A certificate from Let's Encrypt, made and renewed by itself</summary>
+          <p class="muted">For a name of yours that leads to this server from the internet. Let's Encrypt checks the name by a file on port 80
+            (forward it to this server in the router), or by a TXT record made with a Cloudflare or DuckDNS token (nothing to forward).</p>
+          <label>The name <input id="acme-domain" placeholder="dns.example.org" maxlength="253" spellcheck="false" autocomplete="off"></label>
+          <label>E-mail, for Let's Encrypt's notices <span class="muted">(optional)</span> <input id="acme-email" type="email" maxlength="200"></label>
+          <label class="inline">Checked by
+            <select id="acme-proof"><option value="http">a file on port 80</option><option value="cloudflare">a TXT record at Cloudflare</option><option value="duckdns">a TXT record at DuckDNS</option></select>
+          </label>
+          <label id="acme-token-row" hidden>API token <input id="acme-token" type="password" autocomplete="off" maxlength="300"></label>
+          <small class="muted" id="acme-token-note"></small>
+          <label class="check"><input type="checkbox" id="acme-agree"> I accept <a href="https://letsencrypt.org/repository/" target="_blank" rel="noopener">Let's Encrypt's Subscriber Agreement</a></label>
+          <p class="state" id="acme-state" role="status"></p>
+          <p class="error" id="acme-error" role="alert"></p>
+          <div class="row"><button type="button" class="primary" id="acme-save">Get the certificate</button><button type="button" id="acme-off">Stop</button></div>
+        </details>
         <p class="state" id="enc-state" role="status"></p>
+        <div id="enc-apple"></div>
         <p class="error" id="enc-error" role="alert"></p>
         <p class="ok" id="enc-ok" role="status"></p>
         <button class="primary" type="submit">Save</button>
@@ -372,6 +535,16 @@
         <ul id="away" class="list"></ul>
       </div>
 
+      <div class="card" id="ipv6-card">
+        <h3>IPv6</h3>
+        <p class="muted">Devices on IPv6 learn their DNS server from the router's advertisements, often the provider's: then they ask around this filter.
+          Turned on, this server sends advertisements of its own every 3 minutes that name it as DNS server (RDNSS), read by Android, iOS, macOS, Windows and Linux.
+          They say they come from no router, so the router stays the way out. Turned off, they are taken back.</p>
+        <label class="check"><input type="checkbox" id="ipv6-on"> Name this server as DNS server for IPv6 devices</label>
+        <p class="state" id="ipv6-state" role="status"></p>
+        <p class="error" id="ipv6-error" role="alert"></p>
+      </div>
+
       <form class="card" id="dhcp-form">
         <h3>DHCP server</h3>
         <p class="muted">For a router that doesn't let you change its DNS server: Net Labs Home hands out the addresses itself, and names this filter as every device's DNS server.
@@ -383,6 +556,8 @@
           <label class="inline">to <input id="dhcp-to" placeholder="192.168.1.200" maxlength="15" spellcheck="false"></label>
         </div>
         <label>Router <input id="dhcp-router" placeholder="This server's own gateway" maxlength="15" spellcheck="false"></label>
+        <label>Second DNS server <span class="muted">(a second Net Labs Home, for when this one is down; empty: none)</span>
+          <input id="dhcp-second" placeholder="192.168.1.3" maxlength="15" spellcheck="false"></label>
         <label>A device keeps its address for
           <select id="dhcp-hours"><option value="1">1 hour</option><option value="12">12 hours</option><option value="24">1 day</option><option value="72">3 days</option><option value="168">7 days</option></select>
         </label>
@@ -408,9 +583,14 @@
           <a class="button" href="/api/v1/backup" download>Download a backup</a>
           <button id="restore">Restore from a backup…</button>
           <input id="restore-file" type="file" accept=".json,application/json" hidden>
+          <button id="import">Import from AdGuard Home…</button>
+          <input id="import-file" type="file" accept=".yaml,.yml" hidden>
         </div>
         <p class="error" id="restore-error" role="alert"></p>
         <p class="ok" id="restore-ok" role="status"></p>
+        <p class="muted">The import reads AdGuard Home's <code>AdGuardHome.yaml</code> and adds what it finds to what is here: lists, rules, rewrites, upstream servers, blocked services, safe search, clients.
+          Its password and query log aren't taken.</p>
+        <ul id="import-said" class="list"></ul>
       </div>
     </section>
 

@@ -22,7 +22,13 @@ namespace NetLabs;
 /// </summary>
 public sealed class Upstream
 {
-    public enum Kinds { Plain, Tls, Https }
+    public enum Kinds { Plain, Tls, Https, Recursive }
+
+    /// <summary>
+    /// What answers the server written "recursive" (Net Labs Home: from the root servers down, no provider); while
+    /// it is null, "recursive" isn't a server.
+    /// </summary>
+    public static Func<byte[], CancellationToken, Task<byte[]?>>? Recursor;
 
     public string Text { get; }
     public Kinds Kind { get; }
@@ -43,6 +49,7 @@ public sealed class Upstream
     public static Upstream Parse(string text)
     {
         text = text.Trim();
+        if (Recursor is not null && text.Equals("recursive", StringComparison.OrdinalIgnoreCase)) return new("recursive", Kinds.Recursive, null, "", 0, null);
         if (text.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || text.StartsWith("tls://", StringComparison.OrdinalIgnoreCase))
         {
             if (!Uri.TryCreate(text, UriKind.Absolute, out var u) || u.IdnHost.Length == 0 || u.UserInfo.Length > 0 || u.Fragment.Length > 0)
@@ -87,6 +94,7 @@ public sealed class Upstream
             {
                 Kinds.Plain => await Plain(query, EndPoint!, tcp, ct),
                 Kinds.Tls => await Tls(query, ct),
+                Kinds.Recursive => await Recursor!(query, ct),
                 _ => await Https(query, ct),
             };
             Interlocked.Exchange(ref downUntil, r is null ? Environment.TickCount64 + 30_000 : 0);

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.RateLimiting;
@@ -11,6 +12,7 @@ using NetLabsHome;
 // Net Labs Home: the web interface and its API, on one port (3000 unless set), for the home network only.
 // --version prints the version; --selftest checks the logic that needs no network; --health asks the running server whether its page and its DNS answer (the Docker
 // image has no shell).
+Upstream.Recursor = Recursive.Ask;   // "recursive" is an upstream server here
 string version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
 if (args.Contains("--version")) { Console.WriteLine(version); return 0; }
 if (args.Contains("--selftest")) return SelfTest.Run();
@@ -38,7 +40,20 @@ if (args.Contains("--health"))
 // Setup is open until a password is set: the first to open the page from the home network sets it (as AdGuard Home
 // and Pi-hole do). Nothing but the home network reaches the page at all.
 var builder = WebApplication.CreateSlimBuilder(args);
-builder.WebHost.ConfigureKestrel(k => k.ListenAnyIP(store.WebPort));
+// The page over HTTPS too, when a port is set for it and Encrypted DNS's certificate reads (set in Settings; read here, at the start).
+System.Security.Cryptography.X509Certificates.X509Certificate2? pageCertificate = null;
+System.Security.Cryptography.X509Certificates.X509Certificate2Collection? pageChain = null;
+if (store.Config.HttpsPort is > 0 and < 65536 && store.Config.HttpsPort != store.WebPort)
+    try { (pageCertificate, pageChain) = EncryptedDns.Load(store.Config.Encrypted); }
+    catch (Exception x) when (x is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException or ArgumentException)
+    { Console.WriteLine("The page over HTTPS is off: the certificate of Encrypted DNS doesn't read (" + x.Message + ")."); }
+builder.WebHost.UseKestrelHttpsConfiguration();
+builder.WebHost.ConfigureKestrel(k =>
+{
+    k.ListenAnyIP(store.WebPort);
+    if (pageCertificate is not null)
+        k.ListenAnyIP(store.Config.HttpsPort, l => l.UseHttps(new Microsoft.AspNetCore.Server.Kestrel.Https.HttpsConnectionAdapterOptions { ServerCertificate = pageCertificate, ServerCertificateChain = pageChain }));
+});
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -52,11 +67,15 @@ builder.Services.AddSingleton(store);
 builder.Services.AddSingleton<DnsFilter>();
 builder.Services.AddSingleton<EncryptedDns>();
 builder.Services.AddSingleton<Dhcp>();
+builder.Services.AddSingleton<Acme>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DnsFilter>());
 var app = builder.Build();
 var dns = app.Services.GetRequiredService<DnsFilter>();
 var encrypted = app.Services.GetRequiredService<EncryptedDns>();
 var dhcp = app.Services.GetRequiredService<Dhcp>();
+var acme = app.Services.GetRequiredService<Acme>();
+// a certificate of Let's Encrypt's: looked at a minute after the start, then twice a day; renewed when 30 days are left
+using var renewal = new Timer(_ => _ = acme.Renew(), null, TimeSpan.FromMinutes(1), TimeSpan.FromHours(12));
 dns.DhcpName = dhcp.HostOf;
 dns.DhcpMac = dhcp.MacOf;
 var started = DateTime.UtcNow;
@@ -92,7 +111,8 @@ app.Use(async (ctx, next) =>
 {
     var path = ctx.Request.Path;
     if (!path.StartsWithSegments("/api")) { await next(); return; }
-    bool open = path == "/api/v1/ping" || path == "/api/v1/setup" || path == "/api/v1/login";
+    // /ask is for any device at home, signed in or not: what was blocked for it, and a way to ask for it
+    bool open = path == "/api/v1/ping" || path == "/api/v1/setup" || path == "/api/v1/login" || path == "/api/v1/ask";
     bool byKey = ctx.Request.Headers.Authorization.ToString() is { } auth && auth.StartsWith("Bearer ", StringComparison.Ordinal)
                  && store.CheckKey(auth[7..].Trim());
     bool byCookie = !byKey && ctx.Request.Cookies[Cookie] is { } t && sessions.TryGetValue(t, out var ends) && ends > DateTime.UtcNow;
@@ -108,7 +128,7 @@ app.Use(async (ctx, next) =>
 // ---------------- the interface: its files, inside the binary ----------------
 
 var files = new Dictionary<string, (string Type, byte[] Body)>();
-foreach (var (name, type) in new[] { ("index.html", "text/html; charset=utf-8"), ("app.css", "text/css; charset=utf-8"), ("app.js", "text/javascript; charset=utf-8"), ("icon.svg", "image/svg+xml"), ("icons.json", "application/json") })
+foreach (var (name, type) in new[] { ("index.html", "text/html; charset=utf-8"), ("app.css", "text/css; charset=utf-8"), ("app.js", "text/javascript; charset=utf-8"), ("icon.svg", "image/svg+xml"), ("icons.json", "application/json"), ("ask.html", "text/html; charset=utf-8"), ("ask.js", "text/javascript; charset=utf-8"), ("lang.js", "text/javascript; charset=utf-8") })
 {
     using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("www/" + name) ?? throw new InvalidOperationException($"www/{name} is not in the build");
     using var m = new MemoryStream();
@@ -117,14 +137,18 @@ foreach (var (name, type) in new[] { ("index.html", "text/html; charset=utf-8"),
 }
 IResult Served(string name) => Results.Bytes(files[name].Body, files[name].Type);
 app.MapGet("/", () => Served("index.html"));
-app.MapGet("/{name}", (string name) => files.ContainsKey(name) && name != "index.html" ? Served(name) : Results.NotFound());
+app.MapGet("/ask", () => Served("ask.html"));
+// the pages' languages (lang.js picks one), from inside the binary as the pages are
+app.MapGet("/lang/{code}.json", (string code) =>
+    Assembly.GetExecutingAssembly().GetManifestResourceStream($"www/lang/{code}.json") is { } s ? Results.Stream(s, "application/json; charset=utf-8") : Results.NotFound());
+app.MapGet("/{name}", (string name) => files.ContainsKey(name) && name != "index.html" && name != "ask.html" ? Served(name) : Results.NotFound());
 
 // ---------------- the API, version 1 ----------------
 
 var api = app.MapGroup("/api/v1");
 api.MapGet("/ping", () => Results.Ok(new { ok = true }));
 
-api.MapGet("/setup", () => Results.Ok(new { needsSetup = store.NeedsSetup, version }));
+api.MapGet("/setup", () => Results.Ok(new { needsSetup = store.NeedsSetup, version, twoStep = store.Config.TotpSecret is not null }));
 
 api.MapPost("/setup", (HttpContext ctx, SetupRequest r) =>
 {
@@ -139,6 +163,7 @@ api.MapPost("/login", (HttpContext ctx, LoginRequest r) =>
 {
     if (store.NeedsSetup) return Results.Conflict(new { error = "Net Labs Home isn't set up yet." });
     if (r.Password is null || !store.CheckPassword(r.Password)) return Results.BadRequest(new { error = "Wrong password." });
+    if (store.Config.TotpSecret is { } secret && !Store.TotpMatches(secret, r.Code)) return Results.BadRequest(new { error = "That isn't the code your authenticator app shows now." });
     SignIn(ctx);
     return Results.Ok(new { ok = true });
 }).RequireRateLimiting("tries");
@@ -160,9 +185,33 @@ api.MapPost("/password", (HttpContext ctx, PasswordRequest r) =>
     return Results.Ok(new { ok = true });
 }).RequireRateLimiting("tries");
 
+// The second step of signing in: a secret is made and shown once, and kept only when a code from it is typed back.
+string? pendingSecret = null;
+api.MapPost("/totp/start", () =>
+{
+    if (store.Config.TotpSecret is not null) return Results.Conflict(new { error = "The second step is on already: turn it off first, with the password." });
+    pendingSecret = Store.NewTotpSecret();
+    return Results.Ok(new { secret = pendingSecret, uri = $"otpauth://totp/Net%20Labs%20Home?secret={pendingSecret}&issuer=Net%20Labs%20Home" });
+});
+api.MapPost("/totp/confirm", (CodeRequest r) =>
+{
+    if (pendingSecret is null || !Store.TotpMatches(pendingSecret, r.Code)) return Results.BadRequest(new { error = "That isn't the code the app shows for this secret now." });
+    string secret = pendingSecret; pendingSecret = null;
+    store.Change(c => c.TotpSecret = secret);
+    return Results.Ok(new { ok = true });
+}).RequireRateLimiting("tries");
+api.MapPost("/totp/off", (CodeRequest r) =>
+{
+    if (r.Password is null || !store.CheckPassword(r.Password)) return Results.BadRequest(new { error = "The password is wrong." });
+    store.Change(c => c.TotpSecret = null);
+    return Results.Ok(new { ok = true });
+}).RequireRateLimiting("tries");
+
 api.MapGet("/status", () => Results.Ok(new
 {
     version,
+    latest = dns.Latest,
+    docker = Environment.GetEnvironmentVariable("NETLABS_HOME_BIND") == "any",
     started,
     dns = new
     {
@@ -172,21 +221,51 @@ api.MapGet("/status", () => Results.Ok(new
         paused = dns.PausedUntil is { } p, pausedUntil = dns.PausedUntil is { } until && until != DateTime.MaxValue ? until : (DateTime?)null,
         cache = dns.Server.Cache is { } c ? new { entries = c.Count, hits = c.Hits, misses = c.Misses } : null,
         logDays = store.Read(c => c.LogDays),
+        recursiveProblem = Recursive.Problem,
     },
 }));
+
+// For Prometheus (and Grafana behind it): scraped with a key of Settings → Keys as its bearer token.
+api.MapGet("/metrics", () =>
+{
+    var t = new StringBuilder();
+    void Metric(string name, string type, string help, params (string Labels, double Value)[] values)
+    {
+        t.Append($"# HELP netlabs_home_{name} {help}\n# TYPE netlabs_home_{name} {type}\n");
+        foreach (var (labels, value) in values) t.Append($"netlabs_home_{name}{labels} {value.ToString(System.Globalization.CultureInfo.InvariantCulture)}\n");
+    }
+    static string Label(string key, string value) => $"{{{key}=\"{value.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n")}\"}}";
+    Metric("queries_total", "counter", "DNS queries answered since the start.", ("", dns.Server.Total));
+    Metric("blocked_total", "counter", "DNS queries blocked since the start.", ("", dns.Server.Blocked));
+    if (dns.Server.Cache is { } c)
+    {
+        Metric("cache_hits_total", "counter", "Answers given from the cache.", ("", c.Hits));
+        Metric("cache_misses_total", "counter", "Queries the cache didn't have.", ("", c.Misses));
+        Metric("cache_entries", "gauge", "Answers kept in the cache now.", ("", c.Count));
+    }
+    Metric("rules", "gauge", "Blocking rules loaded, from the lists and the custom rules.", ("", dns.RuleCount));
+    Metric("paused", "gauge", "1 while blocking is paused.", ("", dns.PausedUntil is null ? 0 : 1));
+    Metric("upstream_up", "gauge", "1 when the upstream server answers.", [.. dns.Server.Upstreams.Select(u => (Label("server", u.Text), u.Down ? 0.0 : 1.0))]);
+    var today = dns.Extra.For(1, DateTime.Now);
+    Metric("upstream_response_ms", "gauge", "Today's average answer time of each upstream server.", [.. today.Upstreams.Select(u => (Label("server", u.Address), Math.Round(u.AverageMs, 1)))]);
+    Metric("devices_today", "gauge", "Devices that asked today.", ("", dns.Devices.Count(d => d.Counts.Last.Date == DateTime.Today)));
+    Metric("uptime_seconds", "gauge", "Seconds since Net Labs Home started.", ("", Math.Round((DateTime.UtcNow - started).TotalSeconds)));
+    return Results.Text(t.ToString(), "text/plain; version=0.0.4; charset=utf-8");
+});
 
 // The dashboard: today, or the last 7 or 30 days, as Net Labs' Dashboard shows them.
 api.MapGet("/summary", (int? days) =>
 {
-    var s = dns.Stats.Summary(days is 7 or 30 ? days.Value : 1, DateTime.Now);
-    var x = dns.Extra.For(days is 7 or 30 ? days.Value : 1, DateTime.Now);
+    int period = days is 7 or 30 || (days == 90 && DnsStats.KeepDays == 90) ? days.Value : 1;
+    var s = dns.Stats.Summary(period, DateTime.Now);
+    var x = dns.Extra.For(period, DateTime.Now);
     static object Top(List<(string Name, int Count)> l) => l.Select(t => new { name = t.Name, count = t.Count });
     return Results.Ok(new
     {
         queries = s.Queries, blocked = s.Blocked, averageMs = Math.Round(s.AverageMs, 1),
         querySeries = s.QuerySeries, blockedSeries = s.BlockedSeries, msSeries = s.MsSeries,
         // the curves' first point and their step: by the hour for up to a week, by the day beyond
-        from = DateTime.Today.AddDays(1 - (days is 7 or 30 ? days.Value : 1)), hourly = days is not 30,
+        from = DateTime.Today.AddDays(1 - period), hourly = period <= 7, keeps = DnsStats.KeepDays,
         topQueried = Top(s.TopQueried), topBlocked = Top(s.TopBlocked), byList = Top(s.ByList),
         devices = x.Devices.Select(d => new { address = d.Address, name = dns.NameOf(d.Address), count = d.Queries, blocked = d.Blocked }),
         upstreams = x.Upstreams.Select(u => new { address = u.Address, count = u.Answers, averageMs = Math.Round(u.AverageMs, 1) }),
@@ -203,6 +282,7 @@ api.MapGet("/log", (int? limit, bool? blocked, string? search, string? client) =
         .Where(e => string.IsNullOrEmpty(search) || e.n.Contains(search, StringComparison.OrdinalIgnoreCase))
         .Where(e => string.IsNullOrEmpty(client) || e.c == client)
         .Take(Math.Clamp(limit ?? 200, 1, 1000))
+        .Select(e => store.Config.AnonymizeLog ? e with { c = null } : e)
         .Select(e => new { time = e.t, name = e.n, type = e.ty, blockedBy = e.b, ms = e.ms, noAnswer = e.na, cached = e.ca, local = e.l, note = e.no, client = e.c, device = dns.NameOf(e.c) })
         .ToList());
 });
@@ -210,25 +290,119 @@ api.MapGet("/log", (int? limit, bool? blocked, string? search, string? client) =
 // How long the log is kept on disk, and the log emptied (memory and disk; the dashboard's numbers stay).
 api.MapPut("/log/days", (LogDaysRequest r) =>
 {
-    if (!Config.LogDayChoices.Contains(r.Days)) return Results.BadRequest(new { error = "Keep the log 0, 1, 7, 30 or 90 days." });
+    if (!Config.LogDayChoices.Contains(r.Days)) return Results.BadRequest(new { error = "Keep the log 0, 1, 7, 30, 90, 180 or 365 days." });
     dns.SetLogDays(r.Days);
     return Results.Ok(new { ok = true });
 });
 api.MapDelete("/log", () => { dns.ClearLog(); return Results.Ok(new { ok = true }); });
 
 // The devices that asked since the start, with their names: given here, else their names on the network.
-api.MapGet("/clients", () => Results.Ok(dns.Devices.OrderByDescending(d => d.Counts.Queries).Select(d => new
+api.MapGet("/clients", () =>
 {
-    address = d.Address.ToString(), name = dns.NameOf(d.Address.ToString()), host = d.Counts.Host,
-    queries = d.Counts.Queries, blocked = d.Counts.Blocked, last = d.Counts.Last,
-    mac = dns.MacOf(d.Address), profile = dns.ProfileOf(d.Address),
-})));
+    var seen = dns.KnownDevices();
+    var active = dns.Devices.Where(d => d.Counts.Queries > 0).OrderByDescending(d => d.Counts.Queries).Select(d =>
+    {
+        string? mac = dns.MacOf(d.Address);
+        var k = seen.FirstOrDefault(x => x.Mac is not null ? x.Mac == mac : x.Address == d.Address.ToString());
+        return new { address = d.Address.ToString(), name = dns.NameOf(d.Address.ToString()), host = d.Counts.Host, queries = d.Counts.Queries, blocked = d.Counts.Blocked,
+            last = (DateTime?)d.Counts.Last, first = k?.First, mac, profile = dns.ProfileOf(d.Address), here = true };
+    }).ToList();
+    // and those seen before that haven't asked since this start
+    var away = seen.Where(k => active.All(a => a.address != k.Address && (k.Mac is null || a.mac != k.Mac))).OrderByDescending(k => k.Last).Take(500).Select(k =>
+        new { address = k.Address, name = dns.NameOf(k.Address), host = (string?)null, queries = 0L, blocked = 0L, last = (DateTime?)k.Last, first = (DateTime?)k.First, mac = k.Mac,
+            profile = IPAddress.TryParse(k.Address, out var a) ? dns.ProfileOf(a) : null, here = false });
+    return Results.Ok(active.Concat(away));
+});
 
 // Blocked services, safe search and hours: the home's, and each profile's in its place for the devices in it.
 api.MapGet("/services", () => Results.Ok(Services.All.GroupBy(s => s.Group).Select(g => new
 {
     name = g.Key, services = g.Select(s => new { id = s.Id, name = s.Name, domains = g.Key == Services.OwnGroup ? s.Domains : null }),
 })));
+api.MapGet("/lists/ready", () => Results.Ok(Categories.Ready.Select(l => new { name = l.Name, source = l.Source })));
+// What a profile (none: the home) has used today of its daily limits, in minutes by service.
+api.MapGet("/usage", (string? profile) => Results.Ok(dns.Usage.Of(profile ?? "home", DateTime.Now)));
+
+// Where word is sent. The mail password is never given back.
+api.MapGet("/notify", () =>
+{
+    var n = store.Read(c => c.Notify);
+    return Results.Ok(new { webhook = n.Webhook, smtpHost = n.SmtpHost, smtpPort = n.SmtpPort, smtpUser = n.SmtpUser, passwordSet = n.SmtpPassword.Length > 0, from = n.From, to = n.To,
+        newDevices = n.NewDevices, requests = n.Requests, digest = n.Digest, quarantine = n.Quarantine, lastError = dns.Notifier.LastError });
+});
+api.MapPut("/notify", (NotifyRequest r) =>
+{
+    var had = store.Read(c => c.Notify);
+    var n = new NotifySettings
+    {
+        Webhook = r.Webhook?.Trim() ?? "", SmtpHost = r.SmtpHost?.Trim() ?? "", SmtpPort = r.SmtpPort ?? 587, SmtpUser = r.SmtpUser?.Trim() ?? "",
+        SmtpPassword = string.IsNullOrEmpty(r.SmtpPassword) ? had.SmtpPassword : r.SmtpPassword,   // an empty password keeps the one there
+        From = r.From?.Trim() ?? "", To = r.To?.Trim() ?? "", NewDevices = r.NewDevices, Requests = r.Requests, Digest = r.Digest,
+        Quarantine = string.IsNullOrEmpty(r.Quarantine) ? null : r.Quarantine, LastDigest = had.LastDigest,
+    };
+    if (n.Problem() is { } problem) return Results.BadRequest(new { error = problem });
+    if (n.Quarantine is not null && store.Read(c => c.Profiles.All(p => p.Id != n.Quarantine))) return Results.BadRequest(new { error = "No such profile." });
+    store.Change(c => c.Notify = n);
+    return Results.Ok(new { ok = true });
+});
+api.MapPost("/notify/test", async () =>
+{
+    if (!store.Read(c => c.Notify.Any)) return Results.BadRequest(new { error = "Give a web address or a mail server first, and save." });
+    return await dns.Notifier.Send("Net Labs Home: a test", "This is what word from Net Labs Home looks like.\n\n" + dns.DigestText(DateTime.Now)) is { } failed
+        ? Results.BadRequest(new { error = failed }) : Results.Ok(new { ok = true });
+});
+
+// A device asking for something to be opened. /ask is open to any device at home: it sees only what was blocked for
+// its own address in the last half hour, and can ask only for one of those names.
+var requests = new List<UnblockRequest>();
+List<QueryEntry> BlockedFor(IPAddress who) => dns.Server.Log().Where(e => e.IsBlocked && who.Equals(e.Client) && e.Time > DateTime.Now.AddMinutes(-30))
+    .GroupBy(e => e.Name).Select(g => g.First()).Take(15).ToList();
+static IPAddress Caller(HttpContext ctx) => ctx.Connection.RemoteIpAddress is { } a ? (a.IsIPv4MappedToIPv6 ? a.MapToIPv4() : a) : IPAddress.None;
+api.MapGet("/ask", (HttpContext ctx) =>
+{
+    var who = Caller(ctx);
+    List<string> asked;
+    lock (requests) asked = requests.Where(r => r.Address == who.ToString()).Select(r => r.Name).ToList();
+    return Results.Ok(new { device = dns.NameOf(who.ToString()) ?? who.ToString(), blocked = BlockedFor(who).Select(e => new { name = e.Name, reason = e.BlockedBy, asked = asked.Contains(e.Name) }) });
+});
+api.MapPost("/ask", (HttpContext ctx, AskRequest r) =>
+{
+    var who = Caller(ctx);
+    if (BlockedFor(who).FirstOrDefault(e => e.Name == r.Name) is not { } entry) return Results.BadRequest(new { error = "That name wasn't blocked for this device in the last half hour." });
+    UnblockRequest? made = null;
+    lock (requests)
+    {
+        if (requests.Any(q => q.Address == who.ToString() && q.Name == entry.Name)) return Results.Ok(new { ok = true });
+        if (requests.Count >= 100) requests.RemoveAt(0);
+        requests.Add(made = new(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6)), DateTime.Now, who.ToString(), entry.Name, entry.BlockedBy ?? ""));
+    }
+    if (store.Read(c => c.Notify.Requests && c.Notify.Any))
+        _ = dns.Notifier.Send("Net Labs Home: a request", $"{dns.NameOf(made.Address) ?? made.Address} asks for {made.Name} ({made.Reason}). Answer on the Dashboard.");
+    return Results.Ok(new { ok = true });
+}).RequireRateLimiting("tries");
+api.MapGet("/requests", () =>
+{
+    lock (requests) return Results.Ok(requests.Select(r => new { id = r.Id, time = r.Time, address = r.Address, device = dns.NameOf(r.Address), name = r.Name, reason = r.Reason,
+        opens = Opens(r.Reason) }).ToList());
+});
+// Yes: what a policy blocks (a service, a category, a limit, the hours) is lifted for that device's profile for half
+// an hour; what a list or a protection blocks gets an allow rule, for every device.
+api.MapPost("/requests/{id}/approve", async (string id) =>
+{
+    UnblockRequest? r;
+    lock (requests) { r = requests.FirstOrDefault(q => q.Id == id); if (r is not null) requests.Remove(r); }
+    if (r is null) return Results.NotFound();
+    if (Opens(r.Reason) == "lift") dns.Lift(IPAddress.TryParse(r.Address, out var a) ? dns.ProfileOf(a) : null, DateTime.Now.AddMinutes(30));
+    else
+    {
+        string rule = $"@@||{r.Name}^";
+        store.Change(c => { if (!c.CustomRules.Split('\n').Select(l => l.Trim()).Contains(rule)) c.CustomRules = (c.CustomRules.TrimEnd() + "\n" + rule).Trim(); });
+        await dns.Rebuild();
+    }
+    return Results.Ok(new { ok = true });
+});
+api.MapDelete("/requests/{id}", (string id) => { lock (requests) return requests.RemoveAll(q => q.Id == id) > 0 ? Results.Ok(new { ok = true }) : Results.NotFound(); });
+
 api.MapGet("/categories", () => Results.Ok(Categories.All.Select(c => new { id = c.Id, name = c.Name })));
 api.MapPost("/services", (ServiceRequest r) =>
 {
@@ -280,6 +454,10 @@ api.MapGet("/check", (string? name, string? device) =>
     return Results.Ok(new { name = n, blocked, why });
 });
 
+// How the filter asks and answers, and its own protections.
+api.MapGet("/options", () => Results.Ok(dns.Options));
+api.MapPut("/options", (DnsOptions o) => dns.SetOptions(o) is { } problem ? Results.BadRequest(new { error = problem }) : Results.Ok(new { ok = true }));
+
 // Names asked of another server: the home's own, of the router.
 api.MapGet("/forwards", () => Results.Ok(new { text = store.Read(c => c.Forwards) }));
 api.MapPut("/forwards", (RulesRequest r) =>
@@ -313,7 +491,7 @@ api.MapPut("/records", (RulesRequest r) =>
 // Filter lists and custom rules.
 api.MapGet("/lists", () => Results.Ok(store.Read(c => new
 {
-    lists = c.Lists.Select(l => new { name = l.Name, source = l.Source, enabled = l.Enabled, rules = l.Rules, updated = l.Updated, error = l.Error }).ToList(),
+    lists = c.Lists.Select(l => new { name = l.Name, source = l.Source, enabled = l.Enabled, rules = l.Rules, updated = l.Updated, error = l.Error, profilesOnly = c.ProfileLists.Contains(l.Source) }).ToList(),
     customRules = c.CustomRules,
     fetching = dns.Fetching,
 })));
@@ -338,6 +516,24 @@ api.MapPut("/lists/enabled", async (ListSwitch r) =>
     });
     if (!found) return Results.NotFound(new { error = "No such list." });
     if (wasNever) _ = dns.Refresh(onlyOld: true); else await dns.Rebuild();
+    return Results.Ok(new { ok = true });
+});
+
+api.MapPut("/lists/scope", async (ListScope r) => await dns.SetListScope(r.Source, r.ProfilesOnly) ? Results.Ok(new { ok = true }) : Results.NotFound(new { error = "No such list." }));
+
+// Who may ask, and what is kept: networks allowed besides the home's, devices that get no answer, the numbers' days,
+// the log without addresses.
+api.MapGet("/access", () => Results.Ok(store.Read(c => new { allowed = string.Join('\n', c.AllowedNetworks), blocked = string.Join('\n', c.BlockedClients), statsDays = c.StatsDays, anonymize = c.AnonymizeLog,
+    httpsPort = c.HttpsPort, httpsNow = pageCertificate is not null, twoStep = c.TotpSecret is not null })));
+api.MapPut("/access", (AccessRequest r) =>
+{
+    if (Store.Ranges(r.Allowed ?? "") is not { } allowed || Store.Ranges(r.Blocked ?? "") is not { } blocked)
+        return Results.BadRequest(new { error = "Addresses or ranges, one per line, like 192.168.1.50 or 203.0.113.0/24; up to 200." });
+    if (allowed.Any(a => !a.Contains('/'))) return Results.BadRequest(new { error = "A network allowed is a range, like 203.0.113.0/24." });
+    if (r.StatsDays is not (30 or 90)) return Results.BadRequest(new { error = "The numbers are kept 30 or 90 days." });
+    if (r.HttpsPort is < 0 or > 65535 || (r.HttpsPort > 0 && (r.HttpsPort == store.WebPort || r.HttpsPort == DnsFilter.Port))) return Results.BadRequest(new { error = "The HTTPS port is a free port from 1 to 65535, or 0 for none." });
+    store.Change(c => { c.AllowedNetworks = allowed; c.BlockedClients = blocked; c.HttpsPort = r.HttpsPort; });
+    dns.SetKeeping(r.StatsDays, r.Anonymize);
     return Results.Ok(new { ok = true });
 });
 
@@ -368,7 +564,7 @@ api.MapPut("/upstreams", (UpstreamsRequest r) =>
 // A backup: the settings as a file, without the password and the keys (they stay this server's). A restore puts a
 // backup's settings in place of these.
 // Nor the certificate's key, nor DHCP: that belongs to this server's network, and must not start on another's by a restore.
-string[] NotBackedUp = [nameof(Config.PasswordHash), nameof(Config.PasswordSalt), nameof(Config.PasswordIterations), nameof(Config.ApiKeys), nameof(Config.PausedUntil), nameof(Config.WebPort), nameof(Config.Encrypted), nameof(Config.Dhcp)];
+string[] NotBackedUp = [nameof(Config.PasswordHash), nameof(Config.PasswordSalt), nameof(Config.PasswordIterations), nameof(Config.ApiKeys), nameof(Config.PausedUntil), nameof(Config.WebPort), nameof(Config.Encrypted), nameof(Config.Dhcp), nameof(Config.Notify), nameof(Config.SeenDevices), nameof(Config.SeenSince), nameof(Config.TotpSecret), nameof(Config.HttpsPort), nameof(Config.Follow), nameof(Config.Acme)];
 api.MapGet("/backup", () =>
 {
     var node = store.Read(c => JsonSerializer.SerializeToNode(c))!.AsObject();
@@ -432,6 +628,53 @@ api.MapDelete("/encrypted/away/{name}", (string name) =>
     return had ? Results.Ok(new { ok = true }) : Results.NotFound();
 });
 
+// A second server: this one takes the settings of another Net Labs Home every minute. The key is never given back.
+api.MapGet("/follow", () => store.Read(c => Results.Ok(new { url = c.Follow.Url, keySet = c.Follow.Key.Length > 0, at = dns.FollowedAt, error = dns.FollowError })));
+api.MapPut("/follow", async (FollowRequest r) =>
+    r.Url is not { Length: <= 300 } || r.Key is { Length: > 300 } ? Results.BadRequest(new { error = "The address and the key are up to 300 characters." })
+    : await dns.SetFollow(r.Url, r.Key) is { } problem ? Results.BadRequest(new { error = problem }) : Results.Ok(new { ok = true }));
+
+// Let's Encrypt: the name, how it is proven, and what came of it. The token is never given back.
+api.MapGet("/acme", () => store.Read(c => Results.Ok(new
+{
+    domain = c.Acme.Domain, email = c.Acme.Email, proof = c.Acme.Proof, tokenSet = c.Acme.Token.Length > 0, state = acme.State, working = acme.Working,
+    ours = c.Encrypted.Certificate == Acme.CertificateFile,
+})));
+api.MapPut("/acme", (AcmeRequest r) =>
+{
+    string domain = (r.Domain ?? "").Trim().ToLowerInvariant();
+    if (domain.Length == 0) { store.Change(c => { c.Acme.Domain = ""; c.Acme.Token = ""; }); return Results.Ok(new { ok = true }); }
+    if (r.Agree != true) return Results.BadRequest(new { error = "Let's Encrypt's Subscriber Agreement has to be accepted first." });
+    var had = store.Read(c => c.Acme);
+    var s = new AcmeSettings
+    {
+        Domain = domain, Email = (r.Email ?? "").Trim(), Proof = r.Proof ?? "http",
+        Token = string.IsNullOrWhiteSpace(r.Token) ? (r.Proof == had.Proof ? had.Token : "") : r.Token.Trim(),   // an empty token keeps the one there
+        AccountKey = had.AccountKey, AccountUrl = had.AccountUrl, Directory = had.Directory,
+    };
+    if (Acme.Problem(s) is { } problem) return Results.BadRequest(new { error = problem });
+    store.Change(c => c.Acme = s);
+    _ = acme.Renew(force: had.Domain != domain || !File.Exists(Acme.CertificateFile));
+    return Results.Ok(new { ok = true });
+});
+
+// IPv6: router advertisements that name this server as the devices' DNS server.
+api.MapGet("/ipv6", () => Results.Ok(new { on = store.Read(c => c.Ipv6Dns), state = dns.Ipv6State }));
+api.MapPut("/ipv6", (Ipv6Request r) => { dns.AdvertiseIpv6(r.On); return r.On && dns.Ipv6State is { } s && !s.StartsWith("Named", StringComparison.Ordinal) ? Results.BadRequest(new { error = s }) : Results.Ok(new { ok = true }); });
+
+// The profile an iPhone, iPad or Mac installs for encrypted DNS: opened on the device itself (the page shows a QR code of
+// this address), so it needs no sign-in. The home's is no secret; a device's is guarded by its token, as its DNS address is.
+IResult Apple(string? token)
+{
+    var device = encrypted.AwayOf(token);
+    if (token is not null && device is null) return Results.NotFound();
+    return encrypted.AppleProfile(device) is { } profile
+        ? Results.File(Encoding.UTF8.GetBytes(profile), "application/x-apple-aspen-config", (device is null ? "netlabs-home" : "netlabs-home-" + device.Token[..6]) + ".mobileconfig")
+        : Results.NotFound("Encrypted DNS isn't running on this server: turn it on in Settings first.");
+}
+app.MapGet("/apple", () => Apple(null));
+app.MapGet("/apple/{token}", (string token) => Apple(token));
+
 // The DHCP server: its settings, whether it runs, and the addresses it has given.
 api.MapGet("/dhcp", () =>
 {
@@ -445,7 +688,7 @@ api.MapGet("/dhcp", () =>
 });
 api.MapPut("/dhcp", async (DhcpSettings s) =>
 {
-    if (s.From is not { Length: <= 40 } || s.To is not { Length: <= 40 } || s.Router is not { Length: <= 40 } || s.Fixed is not { Length: <= 100_000 })
+    if (s.From is not { Length: <= 40 } || s.To is not { Length: <= 40 } || s.Router is not { Length: <= 40 } || s.Fixed is not { Length: <= 100_000 } || s.SecondDns is not { Length: <= 40 })
         return Results.BadRequest(new { error = "The DHCP settings don't read." });
     if ((s.Enabled || s.From.Length > 0) && Dhcp.Read(s).Error is { } problem) return Results.BadRequest(new { error = problem });
     store.Change(c => c.Dhcp = s);
@@ -454,6 +697,11 @@ api.MapPut("/dhcp", async (DhcpSettings s) =>
     store.Change(c => c.Dhcp.Enabled = false);   // it didn't start: off, rather than trying again at every start
     return Results.BadRequest(new { error });
 });
+
+// AdGuard Home's settings brought over from its AdGuardHome.yaml: what was taken and what was left out, line by line.
+api.MapPost("/import/adguard", async (RulesRequest r) =>
+    r.Text is null || r.Text.Length > 4_000_000 ? Results.BadRequest(new { error = "The file is text of up to 4 MB." })
+    : await AdGuardImport.Run(r.Text, dns, store) is { } said ? Results.Ok(new { said }) : Results.BadRequest(new { error = "That doesn't read as an AdGuardHome.yaml." }));
 
 api.MapGet("/keys", () => Results.Ok(store.Config.ApiKeys.Select(k => new { name = k.Name, created = k.Created })));
 api.MapPost("/keys", (KeyRequest r) =>
@@ -467,6 +715,10 @@ api.MapDelete("/keys/{name}", (string name) => store.RemoveKey(name) ? Results.O
 app.Run();
 return 0;
 
+// How a request is granted: "lift" (the device's profile, for half an hour) or "rule" (an allow rule for everyone).
+static string Opens(string reason) => reason.StartsWith("Blocked service: ", StringComparison.Ordinal) || reason.StartsWith("Category: ", StringComparison.Ordinal)
+    || reason.StartsWith("Time limit: ", StringComparison.Ordinal) || reason == Policy.OfflineList ? "lift" : "rule";
+
 void SignIn(HttpContext ctx)
 {
     string token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
@@ -479,7 +731,11 @@ void SignIn(HttpContext ctx)
 }
 
 record SetupRequest(string? Password);
-record LoginRequest(string? Password);
+record LoginRequest(string? Password, string? Code);
+record CodeRequest(string? Code, string? Password);
+record FollowRequest(string? Url, string? Key);
+record Ipv6Request(bool On);
+record AcmeRequest(string? Domain, string? Email, string? Proof, string? Token, bool? Agree);
 record PasswordRequest(string? Current, string? New);
 record KeyRequest(string? Name);
 record ListsRequest(string[]? Sources);
@@ -490,6 +746,10 @@ record DeviceName(string? Address, string? Name);
 record PauseRequest(int? Minutes);
 record LogDaysRequest(int Days);
 record PolicyRequest(string? Profile, Policy? Policy);
+record AskRequest(string? Name);
+record ListScope(string Source, bool ProfilesOnly);
+record AccessRequest(string? Allowed, string? Blocked, int StatsDays, bool Anonymize, int HttpsPort);
+record NotifyRequest(string? Webhook, string? SmtpHost, int? SmtpPort, string? SmtpUser, string? SmtpPassword, string? From, string? To, bool NewDevices, bool Requests, bool Digest, string? Quarantine);
 record LiftRequest(string? Profile, int? Minutes);
 record DeviceProfile(string? Device, string? Profile);
 record ServiceRequest(string? Name, string? Domains);

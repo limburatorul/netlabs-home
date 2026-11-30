@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ask for a site · Net Labs Home</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+<script src="/lang.js" defer></script>
+<script src="/ask.js" defer></script>
+</head>
+<body>
+<main class="gate">
+  <div class="card gate-card ask-card">
+    <div class="brand"><img src="/icon.svg" alt="" width="40" height="40"><h1>Something was blocked?</h1></div>
+    <p class="lead">These are the names blocked for <b id="device">this device</b> in the last half hour. Ask for one, and whoever runs the filter at home is told.</p>
+    <p class="error" id="error" role="alert"></p>
+    <ul id="blocked" class="list"></ul>
+    <p class="muted" id="none" hidden>Nothing was blocked for this device in the last half hour. Try the site again, then come back to this page.</p>
+    <button id="again">Look again</button>
+  </div>
+</main>
+</body>
+</html>

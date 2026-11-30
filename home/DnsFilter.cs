@@ -45,7 +45,7 @@ public sealed class DnsFilter(Store store) : BackgroundService
     public DnsServer Server => server;
     public IEnumerable<(IPAddress Address, Device Counts)> Devices => devices.Select(d => (d.Key, d.Value));
     /// <summary>The rules of the lists and custom rules, in use or not (paused).</summary>
-    public int RuleCount => built.Count;
+    public int RuleCount => built.Count + scoped.Count;
 
     public sealed class Device
     {
@@ -57,17 +57,21 @@ public sealed class DnsFilter(Store store) : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
-        server.Allow = store.Allows;
+        server.Allow = a => store.Allows(a) && !store.Refuses(a);
+        server.UpstreamsFor = client => profileUpstreams.Count == 0 ? null : profileUpstreams.GetValueOrDefault(PolicyFor(client).Key);
+        DnsStats.KeepDays = store.Read(c => c.StatsDays) == 90 ? 90 : 30;
+        server.Inspect = Inspect;
+        ApplyOptions();
         server.Stats = Stats;
         server.Local = Local;
         server.Answered += e =>
         {
             var address = e.Client ?? IPAddress.None;
             var d = devices.GetOrAdd(address, _ => new Device());
-            if (Interlocked.Increment(ref d.Queries) == 1) _ = LookUp(address);   // a device new to this run
+            if (Interlocked.Increment(ref d.Queries) == 1) { _ = LookUp(address); _ = Seen(address); }   // a device new to this run
             if (e.IsBlocked) Interlocked.Increment(ref d.Blocked);
             d.Last = e.Time;
-            queryLog.Add(e);
+            queryLog.Add(store.Config.AnonymizeLog ? e with { Client = null } : e);
             Extra.Record(e);
         };
         QueryLog.Days = store.Read(c => c.LogDays);
@@ -80,13 +84,16 @@ public sealed class DnsFilter(Store store) : BackgroundService
         Listen();
         _ = Refresh(onlyOld: true);
         _ = LoadCategories();
+        _ = CheckVersion();
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
         for (int tick = 1; await Wait(timer, stop); tick++)
         {
             Listen();                                           // the server's addresses changed (DHCP, a new interface)
             ReadNeighbours();                                   // and its neighbours: a device's address is another's a day later
-            if (tick % 5 == 0) { Stats.Save(); Extra.Save(); }
-            if (tick % 60 == 0) { _ = Refresh(onlyOld: true); _ = LoadCategories(); }   // hourly: the lists a day old, as Net Labs does
+            if (tick % 5 == 0) { Stats.Save(); Extra.Save(); Usage.Save(); SaveKnown(); _ = Digest(); }
+            _ = Follow();
+            if (tick % 3 == 0) AdvertiseIpv6();
+            if (tick % 60 == 0) { _ = Refresh(onlyOld: true); _ = LoadCategories(); _ = CheckVersion(); }   // hourly: the lists a day old, as Net Labs does
         }
     }
 
@@ -102,6 +109,8 @@ public sealed class DnsFilter(Store store) : BackgroundService
         server.Dispose();
         Stats.Save();
         Extra.Save();
+        Usage.Save();
+        SaveKnown();
     }
 
     public static int Port => int.TryParse(Environment.GetEnvironmentVariable("NETLABS_HOME_DNS_PORT"), out int p) && p is > 0 and < 65536 ? p : 53;
@@ -178,7 +187,27 @@ public sealed class DnsFilter(Store store) : BackgroundService
             ? new LocalAnswer(DnsPacket.WithAddresses(query, end, type, [], 60), CanaryList)
         : RecordOf(name) is { } r
             ? r.Target is { } target ? new LocalAnswer(null, null, target) : new LocalAnswer(DnsPacket.WithAddresses(query, end, type, r.Addresses, 60), null)
-        : ByPolicy(AwayProfile.Value is { } away ? policies.Profile(away) : policies.For(MacOf(client), client?.ToString()), query, name, type, end);
+        : Scoped(query, name, type, end, client) ?? ByPolicy(PolicyFor(client), query, name, type, end);
+
+    /// <summary>The custom rules that are for some devices, some kinds of query, or give an answer of their own (ScopedRules).</summary>
+    volatile ScopedRules scoped = new();
+
+    LocalAnswer? Scoped(byte[] query, string name, ushort type, int end, IPAddress? client)
+    {
+        var s = scoped;
+        if (s.Count == 0 || s.Decide(name, DnsPacket.TypeName(type), client, () => NameOf(client?.ToString())) is not { } said) return null;
+        if (said.Allow) return new LocalAnswer(null, null, Unfiltered: true, Note: "allowed by a rule of yours");
+        if (said.Rewrite is not { } w) return new LocalAnswer(server.BlockedAnswer(query, end, type), "Custom rules");
+        const string Note = "answered by a rule of yours";
+        return w.Rcode != 0 ? new LocalAnswer(DnsPacket.Error(query, end, w.Rcode), null, Note: Note)
+            : w.Target is { } target ? new LocalAnswer(null, null, target, Note: Note)
+            : new LocalAnswer(DnsPacket.WithAddresses(query, end, type, w.Addresses, 60), null, Note: Note);
+    }
+
+    /// <summary>The policy a query falls under: the profile of the token it came with (away from home), else the device's, else the home's.</summary>
+    Policy PolicyFor(IPAddress? client) => AwayProfile.Value is { } away ? policies.Profile(away) : policies.For(MacOf(client), client?.ToString());
+
+    volatile Dictionary<string, Upstream[]> profileUpstreams = [];
 
     /// <summary>The profile of a device that asks over encrypted DNS with its token (EncryptedDns sets it for the query): it keeps it wherever it is.</summary>
     public static readonly AsyncLocal<string?> AwayProfile = new();
@@ -189,7 +218,7 @@ public sealed class DnsFilter(Store store) : BackgroundService
     /// safe hosts, and a device the lists don't apply to has the rest asked upstream.
     /// </summary>
     LocalAnswer? ByPolicy(Policy p, byte[] query, string name, ushort type, int end) =>
-        (p.Blocker(name, DateTime.Now) ?? Category(p, name)) is { } by ? new LocalAnswer(DnsPacket.Blocked(query, end, type), by)
+        (p.Blocker(name, DateTime.Now) ?? Limit(p, name, count: true) ?? Category(p, name) ?? LookAlike(name)) is { } by ? new LocalAnswer(server.BlockedAnswer(query, end, type), by)
         : p.SafeSearch && SafeSearch.Target(name) is { } safe ? new LocalAnswer(null, null, safe, Note: "safe search")
         : p.Lists ? null : new LocalAnswer(null, null, Unfiltered: true, Note: "its profile has the lists off");
 
@@ -199,7 +228,12 @@ public sealed class DnsFilter(Store store) : BackgroundService
         if (Canaries.Contains(name) || name == "resolver.arpa" || name.EndsWith(".resolver.arpa", StringComparison.Ordinal)) return (true, $"Answered \"no such name\": {CanaryList.ToLowerInvariant()}, so devices don't go around the filter.");
         if (RecordOf(name) is { } r) return (false, r.Target is { } t ? $"Answered here: a local record, an alias of {t}." : $"Answered here: a local record, {string.Join(", ", r.Addresses.Select(a => a.ToString()))}.");
         var p = policies.For(MacOf(client), client?.ToString());
+        if (scoped.Count > 0 && scoped.Decide(name, "A", client, () => NameOf(client?.ToString())) is { } said)
+            return said.Allow ? (false, "Allowed by a rule of yours that names this device or kind of query.")
+                : said.Rewrite is null ? (true, "Blocked by a rule of yours that names this device or kind of query.") : (false, "Answered by a rule of yours ($dnsrewrite).");
         if (p.Blocker(name, DateTime.Now) is { } by) return (true, by.StartsWith("Blocked", StringComparison.Ordinal) ? by + "." : $"Blocked: {by.ToLowerInvariant()}.");
+        if (Limit(p, name, count: false) is { } limit) return (true, $"Blocked: the day's time for it is used up ({limit[12..]}).");
+        if (LookAlike(name) is not null) return (true, "Blocked: a name made to look like another. An allow rule of your own opens it.");
         if (Category(p, name) is { } kind) return (true, $"Blocked: {kind.ToLowerInvariant()}. An allow rule of your own (@@||{name}^) opens it.");
         if (p.SafeSearch && SafeSearch.Target(name) is { } safe) return (false, $"Allowed, with safe search: answered as {safe}.");
         if (!p.Lists) return (false, "Allowed: this device's profile has the filter lists off.");
@@ -207,6 +241,279 @@ public sealed class DnsFilter(Store store) : BackgroundService
         if (list is not null && PausedUntil is not null) return (false, $"Allowed while blocking is paused; \"{list}\" blocks it otherwise.");
         if (list is not null) return (true, $"Blocked by \"{list}\".");
         return (false, server.Route?.Invoke(name) is { } to ? $"Allowed: asked of {to.Text}." : "Allowed: no list or rule blocks it.");
+    }
+
+    // ---------------- a second server: the settings of another Net Labs Home, every minute ----------------
+
+    public DateTime? FollowedAt { get; private set; }
+    public string? FollowError { get; private set; }
+    string? followedHash;
+
+    /// <summary>
+    /// Takes the backup of the server this one follows, when it changed: its lists, rules, records, upstream servers,
+    /// profiles and names. The password, keys, certificate and DHCP stay this server's own (a backup hasn't them).
+    /// </summary>
+    public async Task Follow()
+    {
+        var f = store.Read(c => c.Follow);
+        if (f.Url.Length == 0) { FollowError = null; return; }
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, f.Url.TrimEnd('/') + "/api/v1/backup");
+            request.Headers.Authorization = new("Bearer", f.Key);
+            using var response = await web.SendAsync(request);
+            if (response.StatusCode == HttpStatusCode.Unauthorized) { FollowError = "The other server refuses the key: make a new one there (Settings → Keys) and paste it here."; return; }
+            response.EnsureSuccessStatusCode();
+            byte[] body = await response.Content.ReadAsByteArrayAsync();
+            if (body.Length > 8_000_000) { FollowError = "The other server's settings are over 8 MB."; return; }
+            var node = System.Text.Json.Nodes.JsonNode.Parse(body) as System.Text.Json.Nodes.JsonObject;
+            if (node?["backupOf"]?.GetValue<string>() != "Net Labs Home") { FollowError = "That address isn't a Net Labs Home."; return; }
+            node.Remove("version");   // the same settings from a newer version are the same settings
+            string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(node.ToJsonString())));
+            if (hash != followedHash)
+            {
+                if (System.Text.Json.JsonSerializer.Deserialize<Config>(node) is not { } b) { FollowError = "The other server's settings are empty."; return; }
+                if (await Restore(b) is { } problem) { FollowError = "The other server's settings don't read here: " + problem; return; }
+                followedHash = hash;
+            }
+            FollowedAt = DateTime.Now; FollowError = null;
+        }
+        catch (Exception x) when (x is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            FollowError = "The other server didn't answer: " + x.Message;
+        }
+    }
+
+    public async Task<string?> SetFollow(string url, string? key)
+    {
+        url = url.Trim();
+        if (url.Length > 0 && !(Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" && u.PathAndQuery == "/" && u.UserInfo.Length == 0))
+            return "The other server's address, like http://192.168.1.2:3000 (no path).";
+        string had = store.Read(c => c.Follow.Key);
+        string k = string.IsNullOrWhiteSpace(key) ? had : key.Trim();
+        if (url.Length > 0 && k.Length is 0 or > 200) return "Paste a key made on the other server (Settings → Keys).";
+        store.Change(c => c.Follow = new FollowSettings { Url = url, Key = url.Length > 0 ? k : "" });
+        followedHash = null; FollowedAt = null;
+        await Follow();
+        return FollowError;
+    }
+
+    // ---------------- devices remembered: when each was first and last seen ----------------
+
+    public sealed class Known
+    {
+        public string Address { get; set; } = "";
+        public string? Mac { get; set; }
+        public DateTime First { get; set; }
+        public DateTime Last { get; set; }
+    }
+
+    static readonly string KnownFile = Path.Combine(Store.Folder, "devices.json");
+    readonly Dictionary<string, Known> known = LoadKnown();
+
+    static Dictionary<string, Known> LoadKnown()
+    {
+        try { if (File.Exists(KnownFile)) return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Known>>(File.ReadAllText(KnownFile)) ?? []; }
+        catch (Exception x) when (x is System.Text.Json.JsonException or IOException) { }
+        return [];
+    }
+
+    /// <summary>Every device this server has seen, with when: those that asked in this run, and those of before.</summary>
+    public List<Known> KnownDevices()
+    {
+        lock (known)
+        {
+            foreach (var (address, d) in devices.Where(d => d.Value.Queries > 0 && !d.Key.Equals(IPAddress.None)).Select(d => (d.Key, d.Value)))
+            {
+                string? mac = MacOf(address);
+                string key = mac ?? address.ToString();
+                if (!known.TryGetValue(key, out var k)) { if (known.Count >= 2000) continue; known[key] = k = new Known { First = d.Last == default ? DateTime.Now : d.Last }; }
+                k.Address = address.ToString(); k.Mac = mac;
+                if (d.Last > k.Last) k.Last = d.Last;
+            }
+            return [.. known.Values];
+        }
+    }
+
+    void SaveKnown()
+    {
+        string text;
+        lock (known) { KnownDevices(); text = System.Text.Json.JsonSerializer.Serialize(known); }
+        try { File.WriteAllText(KnownFile + ".new", text); File.Move(KnownFile + ".new", KnownFile, overwrite: true); }
+        catch (IOException x) { Console.WriteLine("Devices: " + x.Message); }
+    }
+
+    // ---------------- who may ask, what is kept ----------------
+
+    /// <summary>A list is for everyone (the default) or only for the profiles that pick it.</summary>
+    public async Task<bool> SetListScope(string source, bool profilesOnly)
+    {
+        bool found = false;
+        store.Change(c =>
+        {
+            if (c.Lists.All(l => l.Source != source)) return;
+            found = true;
+            if (profilesOnly) c.ProfileLists.Add(source); else c.ProfileLists.Remove(source);
+        });
+        if (found) await Rebuild();
+        return found;
+    }
+
+    /// <summary>The days the numbers are kept (30 or 90) and whether the log leaves the devices' addresses out.</summary>
+    public void SetKeeping(int statsDays, bool anonymize)
+    {
+        store.Change(c => { c.StatsDays = statsDays == 90 ? 90 : 30; c.AnonymizeLog = anonymize; });
+        DnsStats.KeepDays = statsDays == 90 ? 90 : 30;
+    }
+
+    // ---------------- the family's side: time a day, word of new devices, the week's numbers ----------------
+
+    public Usage Usage { get; } = Usage.Load();
+    public Notifier Notifier { get; } = new(store);
+
+    /// <summary>
+    /// "Time limit: YouTube" once the profile has used its minutes of the day for the service the name belongs to (not
+    /// while the blocks are lifted); else the query counts as use, when asked to count it.
+    /// </summary>
+    string? Limit(Policy p, string name, bool count)
+    {
+        if (p.Limits.Count == 0 || Services.Of(name) is not { } s || !p.Limits.TryGetValue(s.Id, out int minutes)) return null;
+        var now = DateTime.Now;
+        if (Usage.Minutes(p.Key, s.Id, now) >= minutes) return p.LiftedUntil > now ? null : "Time limit: " + s.Name;
+        if (count) Usage.Mark(p.Key, s.Id, now);
+        return null;
+    }
+
+    /// <summary>
+    /// A device asking for the first time ever: noted, put in the profile for new devices when one is set, and word
+    /// sent. In its first hour of noting, the filter only learns who is there (an update must not announce the house).
+    /// </summary>
+    async Task Seen(IPAddress address)
+    {
+        if (IPAddress.IsLoopback(address) || address.Equals(IPAddress.None) || !Protection.IsPrivate(address)) return;
+        string key = MacOf(address) ?? address.ToString();
+        bool isNew = false, learning = false;
+        string? quarantine = null;
+        store.Change(c =>
+        {
+            c.SeenSince ??= DateTime.Now;
+            learning = DateTime.Now - c.SeenSince < TimeSpan.FromHours(1);
+            if (c.SeenDevices.Count < 5000) isNew = c.SeenDevices.Add(key);
+            quarantine = c.Notify.Quarantine is { } q && c.Profiles.Any(p => p.Id == q) ? q : null;
+        });
+        if (!isNew || learning) return;
+        if (quarantine is not null) Assign(address.ToString(), quarantine);
+        if (!store.Read(c => c.Notify.NewDevices && c.Notify.Any)) return;
+        await Task.Delay(4000);   // its name on the network is being asked meanwhile
+        string name = NameOf(address.ToString()) is { } n ? $"{n} ({address})" : address.ToString();
+        await Notifier.Send("New device on your network", $"{name} asked Net Labs Home for the first time."
+            + (key.Contains(':') && !key.Contains('.') ? $" Its MAC address is {key}." : "")
+            + (quarantine is not null ? " It was put in the profile for new devices." : ""));
+    }
+
+    /// <summary>On Monday morning, once: the last seven days in a few lines, sent where word is sent.</summary>
+    async Task Digest()
+    {
+        var now = DateTime.Now;
+        var monday = now.Date.AddDays(-(((int)now.DayOfWeek + 6) % 7));
+        if (now.DayOfWeek != DayOfWeek.Monday || now.Hour < 8 || !store.Read(c => c.Notify.Digest && c.Notify.Any && !(c.Notify.LastDigest >= monday))) return;
+        store.Change(c => c.Notify.LastDigest = monday);
+        await Notifier.Send("Net Labs Home: the week", DigestText(now));
+    }
+
+    public string DigestText(DateTime now)
+    {
+        var s = Stats.Summary(7, now);
+        var x = Extra.For(7, now);
+        var text = new System.Text.StringBuilder();
+        text.AppendLine($"The last 7 days: {s.Queries:N0} queries, {s.Blocked:N0} blocked ({(s.Queries > 0 ? 100.0 * s.Blocked / s.Queries : 0):0.0}%).");
+        text.AppendLine($"Blocked services: {x.Services:N0}. Hours without internet: {x.Offline:N0}. Safe search enforced: {x.SafeSearch:N0}.");
+        text.AppendLine().AppendLine("Busiest devices:");
+        foreach (var d in x.Devices.Take(8)) text.AppendLine($"  {NameOf(d.Address) ?? d.Address}: {d.Queries:N0} queries, {d.Blocked:N0} blocked");
+        text.AppendLine().AppendLine("Most blocked:");
+        foreach (var (name, count) in s.TopBlocked.Take(8)) text.AppendLine($"  {name}: {count:N0}");
+        text.AppendLine().AppendLine("Blocked by:");
+        foreach (var (name, count) in s.ByList.Take(8)) text.AppendLine($"  {name}: {count:N0}");
+        return text.ToString();
+    }
+
+    // ---------------- how it asks and answers, and its own protections ----------------
+
+    volatile DnsOptions options = store.Config.Dns;
+    public DnsOptions Options => options;
+
+    void ApplyOptions()
+    {
+        var o = options;
+        server.Race = o.Race;
+        server.BlockMode = o.BlockMode;
+        server.Fallback = Parse(o.Fallback);
+        if (server.Cache is { } cache) cache.ServeStale = o.ServeStale;
+    }
+
+    /// <summary>The options replaced; null when done, else what is wrong with them (nothing changes then).</summary>
+    public string? SetOptions(DnsOptions o)
+    {
+        if (o.BlockMode is < 0 or > 2) return "A blocked name is answered with 0.0.0.0, with \"no such name\", or refused.";
+        if (o.Fallback is not { Count: <= 4 }) return "Up to 4 fallback servers.";
+        var own = OwnAddresses();
+        var texts = new List<string>();
+        foreach (string t in o.Fallback.Select(t => (t ?? "").Trim()).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            Upstream u;
+            try { u = Upstream.Parse(t); } catch (FormatException x) { return x.Message; }
+            if (u.EndPoint is { } ep && ep.Port == Port && (IPAddress.IsLoopback(ep.Address) || own.Contains(ep.Address))) return $"{t} is this server: it would ask itself.";
+            texts.Add(u.Text);
+        }
+        o.Fallback = texts;
+        store.Change(c => c.Dns = o);
+        options = o;
+        ApplyOptions();
+        server.Cache?.Clear();
+        if (o.VersionCheck) _ = CheckVersion(); else Latest = null;
+        return null;
+    }
+
+    string? LookAlike(string name) => options.LookAlikes && Protection.LookAlike(name) && !built.Allows(name) ? Protection.LookAlikeList : null;
+
+    /// <summary>
+    /// The look at an upstream's answer, for the device that asked: a name it is an alias of that the device's policy
+    /// blocks (a service or a category behind another name), and, when the option is on, an answer that points a
+    /// public name at an address of a home network. The home's own names (asked of another server, or opened by an
+    /// allow rule) may answer so.
+    /// </summary>
+    string? Inspect(string name, byte[] answer, IPAddress? client)
+    {
+        var p = PolicyFor(client);
+        foreach (string target in DnsPacket.AliasTargets(answer))
+            if ((p.Blocker(target, DateTime.Now) ?? Category(p, target)) is { } by) return by;
+        if (options.Rebinding && server.Route?.Invoke(name) is null && !built.Allows(name) && DnsPacket.Addresses(answer).Any(Protection.IsPrivate))
+            return Protection.RebindingList;
+        return null;
+    }
+
+    // ---------------- a newer version ----------------
+
+    /// <summary>The version in Net Labs Home's package repository, when it is newer than this one; null otherwise.</summary>
+    public string? Latest { get; private set; }
+    DateTime versionChecked;
+    static readonly HttpClient web = new() { Timeout = TimeSpan.FromSeconds(20) };
+    const string VersionList = "https://protagonistlabs.app/netlabs-home/apt/dists/stable/main/binary-amd64/Packages";
+
+    /// <summary>Reads the repository's package list (a plain download: nothing about this server is sent) once a day.</summary>
+    async Task CheckVersion()
+    {
+        if (!options.VersionCheck || DateTime.Now - versionChecked < TimeSpan.FromHours(23)) return;
+        versionChecked = DateTime.Now;
+        try
+        {
+            string list = await web.GetStringAsync(VersionList);
+            var line = list.Split('\n').FirstOrDefault(l => l.StartsWith("Version: ", StringComparison.Ordinal));
+            var mine = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+            Latest = line is not null && Version.TryParse(line[9..].Trim(), out var theirs) && mine is not null
+                     && theirs > new Version(mine.Major, mine.Minor, mine.Build) ? theirs.ToString(3) : null;
+        }
+        catch (Exception x) when (x is HttpRequestException or TaskCanceledException) { }   // asked again tomorrow
     }
 
     // ---------------- categories: a list for each kind of site, for the policies that block it ----------------
@@ -221,8 +528,11 @@ public sealed class DnsFilter(Store store) : BackgroundService
     /// </summary>
     string? Category(Policy p, string name)
     {
-        if (p.Categories.Count == 0 || p.LiftedUntil > DateTime.Now) return null;
         var all = categoryRules;
+        // a list of the profile's own blocks as a list does, lifted or not; an allow rule of your own still opens the name
+        foreach (string source in p.OwnLists)
+            if (all.TryGetValue(source, out var rules) && rules.Blocker(name) is { } list && !built.Allows(name)) return list;
+        if (p.Categories.Count == 0 || p.LiftedUntil > DateTime.Now) return null;
         foreach (string id in p.Categories)
             if (all.TryGetValue(id, out var rules) && rules.Blocker(name) is not null && !built.Allows(name))
                 return "Category: " + Categories.All.First(c => c.Id == id).Name;
@@ -253,6 +563,12 @@ public sealed class DnsFilter(Store store) : BackgroundService
                 string content = text;
                 next[category.Id] = await Task.Run(() => { var r = new Rules(); r.Add(content, category.Name); return r; });
             }
+            // the filter lists some profile picked: from the copies Refresh keeps, under the list's own name
+            var picked = store.Read(c => c.Profiles.SelectMany(p => p.Policy.OwnLists).Distinct()
+                .Select(source => c.Lists.FirstOrDefault(l => l.Source == source && l.Enabled && c.ProfileLists.Contains(source))).OfType<FilterList>().Select(l => (l.Source, l.Name)).ToList());
+            foreach (var (source, listName) in picked)
+                if (FilterLists.Cached(source) is { } text)
+                    next[source] = await Task.Run(() => { var r = new Rules(); r.Add(text, listName); return r; });
             categoryRules = next;
             server.Cache?.Clear();
         }
@@ -263,7 +579,7 @@ public sealed class DnsFilter(Store store) : BackgroundService
 
     /// <summary>The MAC address of the device this server's DHCP gave an address, when that is on (Program sets it).</summary>
     public Func<string, string?>? DhcpMac;
-    volatile Dictionary<string, string> neighbours = [];
+    volatile Dictionary<string, string> neighbours = [], neighbours6 = [];
     long neighboursRead = -10_000;
 
     /// <summary>
@@ -274,7 +590,14 @@ public sealed class DnsFilter(Store store) : BackgroundService
     /// </summary>
     public string? MacOf(IPAddress? address)
     {
-        if (address is null || address.AddressFamily != AddressFamily.InterNetwork) return null;
+        if (address is null) return null;
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        if (address.AddressFamily == AddressFamily.InterNetworkV6)
+        {
+            string six = new IPAddress(address.GetAddressBytes()).ToString();   // without a scope
+            if (!neighbours6.ContainsKey(six) && Environment.TickCount64 - Interlocked.Read(ref neighboursRead) > 5000) ReadNeighbours();
+            return neighbours6.GetValueOrDefault(six);
+        }
         string text = address.ToString();
         if (DhcpMac?.Invoke(text) is { } leased) return leased;
         if (!neighbours.ContainsKey(text) && Environment.TickCount64 - Interlocked.Read(ref neighboursRead) > 5000) ReadNeighbours();
@@ -284,6 +607,7 @@ public sealed class DnsFilter(Store store) : BackgroundService
     void ReadNeighbours()
     {
         Interlocked.Exchange(ref neighboursRead, Environment.TickCount64);
+        neighbours6 = Ipv6.Neighbours();
         const string Table = "/proc/net/arp";
         if (!File.Exists(Table)) return;
         try
@@ -302,6 +626,8 @@ public sealed class DnsFilter(Store store) : BackgroundService
     {
         Services.SetOwn(store.Read(c => c.CustomServices.ToList()));
         policies = store.Read(Policies.Of);
+        profileUpstreams = store.Read(c => c.Profiles.Where(p => p.Policy.Upstreams.Count > 0).ToDictionary(p => p.Id, p => Parse(p.Policy.Upstreams)))
+            .Where(p => p.Value.Length > 0).ToDictionary(p => p.Key, p => p.Value);
         server.Cache?.Clear();   // so a change shows at once
         _ = LoadCategories();
     }
@@ -336,9 +662,8 @@ public sealed class DnsFilter(Store store) : BackgroundService
         store.Change(c =>
         {
             // A copy, swapped in: the DNS path reads the policy it has without a lock.
-            static Policy With(Policy p, DateTime? until) => new() { Lists = p.Lists, SafeSearch = p.SafeSearch, Services = p.Services, ServiceHours = p.ServiceHours, Offline = p.Offline, LiftedUntil = until };
-            if (profile is null) c.Home = With(c.Home, until);
-            else if (c.Profiles.FirstOrDefault(p => p.Id == profile) is { } p) p.Policy = With(p.Policy, until);
+            if (profile is null) c.Home = c.Home.With(until);
+            else if (c.Profiles.FirstOrDefault(p => p.Id == profile) is { } p) p.Policy = p.Policy.With(until);
             else found = false;
         });
         if (found) Reload();
@@ -587,7 +912,29 @@ public sealed class DnsFilter(Store store) : BackgroundService
         address is null ? null
         : store.Read(c => c.DeviceNames.GetValueOrDefault(address)) is { } given ? given
         : IPAddress.TryParse(address, out var a) && devices.TryGetValue(a, out var d) && d.Host is { } host ? host
-        : DhcpName?.Invoke(address);
+        : DhcpName?.Invoke(address) is { } leased ? leased
+        : SameDevice(address) is { } other && other != address ? NameOf(other) : null;
+
+    /// <summary>A named IPv4 address of the device behind this IPv6 address (the same MAC address), or null.</summary>
+    string? SameDevice(string address)
+    {
+        if (!IPAddress.TryParse(address, out var a) || a.AddressFamily != AddressFamily.InterNetworkV6 || MacOf(a) is not { } mac) return null;
+        foreach (var (other, _) in neighbours) if (neighbours[other] == mac) return other;
+        return store.Read(c => c.DeviceNames.Keys.FirstOrDefault(k => IPAddress.TryParse(k, out var v4) && v4.AddressFamily == AddressFamily.InterNetwork && DhcpMac?.Invoke(k) == mac));
+    }
+
+    // ---------------- IPv6: this server named as DNS in router advertisements ----------------
+
+    public string? Ipv6State { get; private set; }
+
+    public void AdvertiseIpv6(bool? on = null)
+    {
+        if (on is { } set) store.Change(c => c.Ipv6Dns = set);
+        bool now = store.Read(c => c.Ipv6Dns);
+        if (!now && on is null) return;   // off, and nothing to take back
+        var (error, named) = Ipv6.Advertise(now);
+        Ipv6State = error ?? (now ? "Named as DNS server: " + string.Join(", ", named) + ". Sent every 3 minutes." : null);
+    }
 
     public void Name(string address, string? name) => store.Change(c =>
     {
@@ -629,7 +976,9 @@ public sealed class DnsFilter(Store store) : BackgroundService
             return "The backup's device names don't read: an address and a name of up to 60 characters each.";
         if (b.AllowedNetworks is not { Count: <= 50 } || b.AllowedNetworks.Any(n => !IPNetwork.TryParse(n, out _)))
             return "The backup's allowed networks don't read: each like 203.0.113.0/24.";
-        if (!Config.LogDayChoices.Contains(b.LogDays)) return "The backup's query log days aren't 0, 1, 7, 30 or 90.";
+        if (!Config.LogDayChoices.Contains(b.LogDays)) return "The backup's query log days aren't one of 0, 1, 7, 30, 90, 180 or 365.";
+        if (b.ProfileLists is not { Count: <= 200 } || b.BlockedClients is not { Count: <= 200 } || Store.Ranges(string.Join('\n', b.BlockedClients)) is null)
+            return "The backup's lists for the profiles or its devices without answers don't read.";
         if (b.Home is null || b.Profiles is not { Count: <= 50 } || b.Devices is not { Count: <= 1000 } || b.CustomServices is not { Count: <= 200 } || b.Forwards is not { Length: <= 10_000 }
                 || b.CustomServices.Any(s => s is not { Id.Length: > 4 and <= 20, Name.Length: > 0 and <= 60, Domains: not null } || !s.Id.StartsWith("own-", StringComparison.Ordinal) || Services.Domains(string.Join(' ', s.Domains)) is null)
                 || b.Profiles.Any(p => p is not { Id.Length: > 0 and <= 20, Name.Length: > 0 and <= 60, Policy: not null }) || b.Profiles.Select(p => p.Id).Distinct().Count() != b.Profiles.Count
@@ -639,7 +988,8 @@ public sealed class DnsFilter(Store store) : BackgroundService
         if (b.Profiles.Select(p => p.Policy).Append(b.Home).Any(p => p.Problem(known.Contains) is not null)) return "The backup's blocked services and hours don't read.";
         if (ParseForwards(b.Forwards).Error is { } route) return "The backup's names asked of another server: " + route;
         if (b.Upstreams is not { Count: > 0 and <= 8 }) return "The backup has no upstream DNS servers.";
-        if (SetUpstreams(b.Upstreams) is { } bad) return "The backup's upstream servers: " + bad;   // checked last: it is the first change
+        if (SetOptions(b.Dns ?? new()) is { } wrong) return "The backup's DNS options: " + wrong;
+        if (SetUpstreams(b.Upstreams) is { } bad) return "The backup's upstream servers: " + bad;   // checked last: these are the first changes
 
         var had = store.Read(c => c.Lists.ToDictionary(l => l.Source, l => l.Updated));
         store.Change(c =>
@@ -655,6 +1005,8 @@ public sealed class DnsFilter(Store store) : BackgroundService
             c.Profiles = [.. b.Profiles];
             c.Devices = new(b.Devices);
             c.CustomServices = [.. b.CustomServices];
+            c.ProfileLists = [.. b.ProfileLists];
+            c.BlockedClients = [.. b.BlockedClients];
             foreach (var d in c.Encrypted.Away.Where(d => c.Profiles.All(p => p.Id != d.Profile))) d.Profile = null;
         });
         records = parsed;
@@ -672,15 +1024,18 @@ public sealed class DnsFilter(Store store) : BackgroundService
     public async Task Rebuild()
     {
         int mine = Interlocked.Increment(ref rebuilds);
-        var (lists, custom) = store.Read(c => (c.Lists.Where(l => l.Enabled).ToList(), c.CustomRules));
+        var (lists, custom) = store.Read(c => (c.Lists.Where(l => l.Enabled && !c.ProfileLists.Contains(l.Source)).ToList(), c.CustomRules));
+        var (ours, plain) = ScopedRules.Parse(custom);
         var (rules, counts) = await Task.Run(() =>
         {
             var r = new Rules();
             var c = lists.Select(l => FilterLists.Cached(l.Source) is { } text ? r.Add(text, l.Name) : ((int, int)?)null).ToList();
-            r.Add(custom, "Custom rules");
+            r.Add(plain, "Custom rules");
             return (r, c);
         });
         if (mine != rebuilds) return;   // a newer one started meanwhile
+        scoped = ours;
+        _ = LoadCategories();   // the profiles' own lists may have new copies too
         built = rules;
         if (PausedUntil is null) server.Rules = rules;
         // The old rules and the lists' text (hundreds of MB at the peak) are garbage now: given back to the system at

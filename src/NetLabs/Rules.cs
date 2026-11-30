@@ -332,6 +332,52 @@ public static class DnsPacket
     /// <param name="Section">0 answer, 1 authority, 2 additional.</param>
     public readonly record struct Record(ushort Type, int TtlAt, int DataAt, int DataLength, int Section);
 
+    /// <summary>
+    /// The names an answer says the name asked is an alias of (its CNAME records' targets), in lower case: what a
+    /// tracker hides behind when it is given a name under the site's own.
+    /// </summary>
+    public static List<string> AliasTargets(ReadOnlySpan<byte> m)
+    {
+        var found = new List<string>();
+        if (Records(m) is not { } records) return found;
+        foreach (var r in records)
+            if (r.Section == 0 && r.Type == 5 && ReadName(m, r.DataAt) is { Length: > 0 } target) found.Add(target.ToLowerInvariant());
+        return found;
+    }
+
+    /// <summary>The addresses an answer gives (its A and AAAA records).</summary>
+    public static List<IPAddress> Addresses(ReadOnlySpan<byte> m)
+    {
+        var found = new List<IPAddress>();
+        if (Records(m) is not { } records) return found;
+        foreach (var r in records)
+            if (r.Section == 0 && ((r.Type == A && r.DataLength == 4) || (r.Type == AAAA && r.DataLength == 16)))
+                found.Add(new IPAddress(m.Slice(r.DataAt, r.DataLength).ToArray()));
+        return found;
+    }
+
+    /// <summary>A name inside a message, its pointers followed (ten at most); null when it doesn't read.</summary>
+    static string? ReadName(ReadOnlySpan<byte> m, int at)
+    {
+        var sb = new StringBuilder();
+        for (int jumps = 0; at < m.Length;)
+        {
+            int len = m[at];
+            if (len == 0) return sb.ToString();
+            if ((len & 0xC0) == 0xC0)
+            {
+                if (at + 1 >= m.Length || ++jumps > 10) return null;
+                at = ((len & 0x3F) << 8) | m[at + 1];
+                continue;
+            }
+            if (len > 63 || at + 1 + len > m.Length || sb.Length + len > 253) return null;
+            if (sb.Length > 0) sb.Append('.');
+            foreach (byte b in m.Slice(at + 1, len)) sb.Append((char)b);
+            at += 1 + len;
+        }
+        return null;
+    }
+
     /// <summary>Every record of a message after its questions, or null when it is malformed.</summary>
     public static List<Record>? Records(ReadOnlySpan<byte> m)
     {

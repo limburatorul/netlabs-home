@@ -16,7 +16,9 @@ public sealed record DnsSummary(
 /// </summary>
 public sealed class DnsStats
 {
-    public const int KeepDays = 30, TopPerDay = 2000;
+    public const int TopPerDay = 2000;
+    /// <summary>Days the numbers are kept: 30, or 90 where Net Labs Home is set so.</summary>
+    public static int KeepDays = 30;
 
     public sealed class Hour
     {

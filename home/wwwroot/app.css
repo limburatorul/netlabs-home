@@ -278,6 +278,14 @@ label.inline { display: flex; align-items: center; gap: 8px; margin: 0; font-wei
 
 /* ---------------- blocked services ---------------- */
 .svc-all { margin-bottom: 16px; }
+.presets { flex-wrap: wrap; margin: 0 0 10px; }
+.ready { margin: 0 0 10px; }
+.ready select { width: auto; margin: 0; border-radius: 980px; padding: 8px 14px; }
+#policy-limits select { width: auto; margin: 0; border-radius: 980px; padding: 8px 14px; }
+.ask-card { width: min(560px, 100%); }
+.ask-card .list small { display: block; }
+#again { margin-top: 14px; }
+#requests .row { flex: none; }
 .hours-head { margin: 12px 0 8px; justify-content: space-between; }
 .hours { flex-wrap: wrap; margin: 0 0 8px; color: var(--text2); }
 .hours input[type=time] { width: auto; }
@@ -328,3 +336,12 @@ label.inline { display: flex; align-items: center; gap: 8px; margin: 0; font-wei
   .card, .sidebar { backdrop-filter: none; border: 1px solid CanvasText; }
   input.switch { appearance: auto; -webkit-appearance: auto; width: auto; height: auto; }
 }
+.later { margin-top: 18px; }
+.qr-box { margin-top: 8px; }
+.qr-shown { display: grid; gap: 8px; justify-items: start; margin-top: 10px; }
+.qr { width: 200px; height: 200px; background: #fff; border-radius: 12px; }
+.qr path { fill: #000; }
+.qr-shown a { word-break: break-all; }
+.acme { margin: 10px 0; }
+.acme summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
+.table button { white-space: nowrap; }

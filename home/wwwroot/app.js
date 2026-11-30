@@ -13,11 +13,11 @@ async function call(method, path, body) {
   try { data = await r.json(); } catch { /* an empty answer */ }
   if (r.status === 401) { showLogin(); throw new Error('Signed out.'); }
   if (r.status === 429) throw new Error('Too many tries. Wait a minute, then try again.');
-  if (!r.ok) throw new Error(data?.error || `The server answered ${r.status}.`);
+  if (!r.ok) throw new Error(data?.error || t('The server answered {0}.', r.status));
   return data;
 }
 
-function say(id, text) { $(id).textContent = text || ''; }
+function say(id, text) { $(id).textContent = text ? t(text) : ''; }
 
 function showGate(form) {
   $('app').hidden = true;
@@ -30,6 +30,7 @@ function showLogin() { showGate('login'); }
 
 async function start() {
   const s = await call('GET', '/setup');
+  $('login-code-row').hidden = !s.twoStep; $('login-code').required = s.twoStep;
   if (s.needsSetup) { showGate('setup'); return; }
   try { await call('GET', '/status'); } catch { return; }   // 401 shows the sign-in
   showApp();
@@ -43,7 +44,7 @@ $('setup').addEventListener('submit', async e => {
 
 $('login').addEventListener('submit', async e => {
   e.preventDefault(); say('login-error');
-  try { await call('POST', '/login', { password: $('login-password').value }); $('login-password').value = ''; showApp(); }
+  try { await call('POST', '/login', { password: $('login-password').value, code: $('login-code').value }); $('login-password').value = $('login-code').value = ''; showApp(); }
   catch (x) { say('login-error', x.message); }
 });
 
@@ -64,23 +65,23 @@ function go() {
   for (const a of document.querySelectorAll('.sidebar a')) {
     if (a.dataset.page === known) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
-  document.title = `${$('page-' + known).dataset.title} · Net Labs Home`;
+  document.title = t('{0} · Net Labs Home', $('page-' + known).dataset.title);
   ({ dashboard: loadDashboard, filters: loadLists, services: loadPolicy, log: loadLog, clients: loadClients, settings: loadSettings })[known]?.()
     ?.catch(x => console.warn(x.message));
 }
 window.addEventListener('hashchange', () => { if (!$('app').hidden) go(); });
 
-const num = n => Number(n).toLocaleString();
-const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
-const when = t => t ? new Date(t).toLocaleString() : 'never';
+const num = n => Number(n).toLocaleString(document.documentElement.lang);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = typeof text === 'string' ? t(text) : text; if (cls) e.className = cls; return e; };
+const when = t => t ? new Date(t).toLocaleString(document.documentElement.lang) : 'never';
 
 // ---------------- Dashboard ----------------
 
 let days = 1;
-for (const b of document.querySelectorAll('.segments button')) {
+for (const b of document.querySelectorAll('[role=radiogroup] button')) {
   b.addEventListener('click', () => {
     days = Number(b.dataset.days);
-    for (const o of document.querySelectorAll('.segments button')) o.setAttribute('aria-checked', String(o === b));
+    for (const o of document.querySelectorAll('[role=radiogroup] button')) o.setAttribute('aria-checked', String(o === b));
     loadDashboard();
   });
 }
@@ -116,7 +117,7 @@ function spark(id, series) {
 function chart(d) {
   const allowed = d.querySeries.map((q, i) => Math.max(0, q - d.blockedSeries[i])), max = Math.max(1, ...d.querySeries);
   const start = new Date(d.from), step = d.hourly ? 3600e3 : 86400e3;
-  const label = i => { const t = new Date(start.getTime() + i * step); return d.hourly ? t.toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : t.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }); };
+  const label = i => { const t = new Date(start.getTime() + i * step); return d.hourly ? t.toLocaleString(document.documentElement.lang, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : t.toLocaleDateString(document.documentElement.lang, { weekday: 'short', day: 'numeric', month: 'short' }); };
   const tip = el('div', null, 'chart-tip'); tip.hidden = true;
   const cols = d.querySeries.map((q, i) => {
     const col = el('div', null, 'col');
@@ -125,42 +126,56 @@ function chart(d) {
     if (d.blockedSeries[i] > 0) col.append(b);
     if (allowed[i] > 0) col.append(a);
     col.addEventListener('mouseenter', () => {
-      tip.replaceChildren(el('b', label(i)), el('span', `Allowed ${num(allowed[i])}`, 'key c-green'), el('span', `Blocked ${num(d.blockedSeries[i])}`, 'key c-red'));
+      tip.replaceChildren(el('b', label(i)), el('span', t('Allowed {0}', num(allowed[i])), 'key c-green'), el('span', t('Blocked {0}', num(d.blockedSeries[i])), 'key c-red'));
       tip.hidden = false;
       tip.style.left = `${Math.min(Math.max(col.offsetLeft + col.offsetWidth / 2, 90), $('chart').clientWidth - 90)}px`;
     });
     return col;
   });
   $('chart').classList.toggle('dense', cols.length > 60);
-  $('chart').replaceChildren(el('span', `${num(max)} ${d.hourly ? 'an hour' : 'a day'}`, 'chart-max'), ...cols, tip);
+  $('chart').replaceChildren(el('span', d.hourly ? t('{0} an hour', num(max)) : t('{0} a day', num(max)), 'chart-max'), ...cols, tip);
   $('chart').onmouseleave = () => { tip.hidden = true; };
-  $('chart').setAttribute('aria-label', `Queries ${d.hourly ? 'by the hour' : 'by the day'} since ${label(0)}: ${num(d.queries)} in all, ${num(d.blocked)} of them blocked; the busiest ${d.hourly ? 'hour' : 'day'} had ${num(max)}.`);
+  $('chart').setAttribute('aria-label', t('Queries {0} since {1}: {2} in all, {3} of them blocked; the busiest {4} had {5}.', d.hourly ? t('by the hour') : t('by the day'), label(0), num(d.queries), num(d.blocked), d.hourly ? 'hour' : 'day', num(max)));
   const n = cols.length;
   $('chart-axis').replaceChildren(...(n > 2 ? [0, Math.floor((n - 1) / 2), n - 1] : n ? [0] : []).map(i => el('span', label(i))));
 }
 
 async function loadDashboard() {
-  const [s, d] = await Promise.all([call('GET', '/status'), call('GET', '/summary?days=' + days)]);
-  say('version', s.version);
-  say('since', new Date(s.started).toLocaleString());
-  say('upstream', s.dns.upstreams.map(u => u.down ? `${u.address} (not answering)` : u.address).join(', '));
+  const [s, d, wanted] = await Promise.all([call('GET', '/status'), call('GET', '/summary?days=' + days), call('GET', '/requests')]);
+  $('seg-90').hidden = d.keeps !== 90;
+  $('requests-card').hidden = !wanted.length;
+  $('requests').replaceChildren(...wanted.map(r => {
+    const li = el('li');
+    const text = el('span'); text.append(el('b', t('{0} asks for {1}', r.device || r.address, r.name)), el('small', `${r.reason} · ${when(r.time)}`));
+    const yes = el('button', r.opens === 'lift' ? 'Yes, for 30 minutes' : 'Yes, allow it', 'primary');
+    yes.setAttribute('aria-label', t('{0}: {1} for {2}', yes.textContent, r.name, r.device || r.address));
+    yes.addEventListener('click', async () => { try { await call('POST', `/requests/${r.id}/approve`); } catch (x) { say('dns-state', x.message); } loadDashboard(); });
+    const no = el('button', 'No'); no.setAttribute('aria-label', t('No to {0} for {1}', r.name, r.device || r.address));
+    no.addEventListener('click', async () => { try { await call('DELETE', `/requests/${r.id}`); } catch (x) { say('dns-state', x.message); } loadDashboard(); });
+    const buttons = el('div', null, 'row'); buttons.append(yes, no);
+    li.append(text, buttons);
+    return li;
+  }));
+  say('version', s.version + (s.latest ? t(' · {0} is out: {1}', s.latest, s.docker ? t('pull the image again') : t("it comes with the system's updates")) : ''));
+  say('since', new Date(s.started).toLocaleString(document.documentElement.lang));
+  say('upstream', s.dns.upstreams.map(u => u.down ? t('{0} (not answering)', u.address) : u.address).join(', '));
   const c = s.dns.cache, asked = c ? c.hits + c.misses : 0;
-  say('cache', c ? (asked ? `${(100 * c.hits / asked).toFixed(0)}% of answers · ${num(c.entries)} names kept` : `${num(c.entries)} names kept`) : 'off');
+  say('cache', c ? (asked ? t('{0}% of answers · {1} names kept', (100 * c.hits / asked).toFixed(0), num(c.entries)) : t('{0} names kept', num(c.entries))) : 'off');
   say('listening', s.dns.listening.join(', ') || 'nothing');
   $('dns-state').classList.toggle('bad', !s.dns.running || s.dns.paused);
   say('dns-state', !s.dns.running ? (s.dns.error || 'Starting…')
-    : s.dns.paused ? (s.dns.pausedUntil ? `Blocking is paused until ${new Date(s.dns.pausedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Blocking is paused until you turn it back on.')
-    : `Filtering. ${s.dns.fetching ? 'Downloading the filter lists…' : ''}`);
+    : s.dns.paused ? (s.dns.pausedUntil ? t('Blocking is paused until {0}.', new Date(s.dns.pausedUntil).toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit' })) : 'Blocking is paused until you turn it back on.')
+    : t('Filtering. {0}', s.dns.fetching ? t('Downloading the filter lists…') : ''));
   $('pause-split').hidden = s.dns.paused;
   $('resume').hidden = !s.dns.paused;
   say('t-queries', num(d.queries));
-  say('t-allowed', `${num(d.queries - d.blocked)} allowed`);
+  say('t-allowed', t('{0} allowed', num(d.queries - d.blocked)));
   say('t-blocked', num(d.blocked));
-  say('t-share', d.queries ? `1 in ${Math.max(1, Math.round(d.queries / Math.max(1, d.blocked)))} queries` : '');
+  say('t-share', d.queries ? t('1 in {0} queries', Math.max(1, Math.round(d.queries / Math.max(1, d.blocked)))) : '');
   say('t-percent', d.queries ? `${(100 * d.blocked / d.queries).toFixed(1)}%` : '0%');
-  say('t-rules', `${num(s.dns.rules)} rules in use`);
-  say('t-ms', `${d.averageMs} ms`);
-  say('t-cache', d.queries ? `${(100 * d.cached / d.queries).toFixed(0)}% from the cache` : '');   // of the period, as the table below
+  say('t-rules', t('{0} rules in use', num(s.dns.rules)));
+  say('t-ms', t('{0} ms', d.averageMs));
+  say('t-cache', d.queries ? t('{0}% from the cache', (100 * d.cached / d.queries).toFixed(0)) : '');   // of the period, as the table below
   spark('s-queries', d.querySeries);
   spark('s-blocked', d.blockedSeries);
   spark('s-percent', d.querySeries.map((q, i) => q ? 100 * d.blockedSeries[i] / q : 0));
@@ -172,8 +187,8 @@ async function loadDashboard() {
   say('g-offline', num(d.offline));
   say('g-safe', num(d.safeSearch));
   say('g-cached', d.queries ? `${num(d.cached)} · ${(100 * d.cached / d.queries).toFixed(0)}%` : '0');
-  say('g-ms', `${d.averageMs} ms`);
-  bars('top-devices', d.devices.map(x => ({ name: x.name ? `${x.name} (${x.address})` : x.address, count: x.count, title: `${num(x.blocked)} blocked` })), d.queries);
+  say('g-ms', t('{0} ms', d.averageMs));
+  bars('top-devices', d.devices.map(x => ({ name: x.name ? `${x.name} (${x.address})` : x.address, count: x.count, title: t('{0} blocked', num(x.blocked)) })), d.queries);
   bars('top-queried', d.topQueried, d.queries);
   bars('top-blocked', d.topBlocked, d.blocked);
   bars('by-list', d.byList, d.blocked);
@@ -239,7 +254,7 @@ async function loadLists() {
   say('lists-state', r.fetching ? 'Downloading the filter lists…' : '');
   $('lists').replaceChildren(...r.lists.map(l => {
     const tr = el('tr');
-    const on = el('input'); on.type = 'checkbox'; on.checked = l.enabled; on.setAttribute('aria-label', `Use ${l.name}`);
+    const on = el('input'); on.type = 'checkbox'; on.checked = l.enabled; on.setAttribute('aria-label', t('Use {0}', l.name));
     on.addEventListener('change', async () => {
       try { await call('PUT', '/lists/enabled', { source: l.source, enabled: on.checked }); loadLists(); }
       catch (x) { on.checked = !on.checked; say('lists-state', x.message); }
@@ -247,41 +262,63 @@ async function loadLists() {
     const name = el('td', null, 'name'); name.append(el('span', l.name), el('small', l.source));
     const upd = el('td', l.error ? 'Not updated' : l.updated ? when(l.updated) : 'Not downloaded yet', l.error ? 'bad' : null);
     if (l.error) upd.title = l.error;
-    const remove = el('button', 'Remove'); remove.setAttribute('aria-label', `Remove ${l.name}`);
+    const remove = el('button', 'Remove'); remove.setAttribute('aria-label', t('Remove {0}', l.name));
     remove.addEventListener('click', async () => {
-      if (!confirm(`Remove "${l.name}"?`)) return;
+      if (!confirm(t('Remove "{0}"?', l.name))) return;
       try { await call('DELETE', '/lists?source=' + encodeURIComponent(l.source)); loadLists(); } catch (x) { say('lists-state', x.message); }
     });
     const tdOn = el('td'); tdOn.append(on);
     const tdRm = el('td'); tdRm.append(remove);
-    tr.append(tdOn, name, el('td', l.enabled && l.updated ? num(l.rules) : '', 'num'), upd, tdRm);
+    const scope = el('select'); scope.append(option('', 'Everyone'), option('1', 'The profiles that pick it'));
+    scope.value = l.profilesOnly ? '1' : ''; scope.setAttribute('aria-label', t('Who {0} is for', l.name));
+    scope.addEventListener('change', async () => {
+      try { await call('PUT', '/lists/scope', { source: l.source, profilesOnly: scope.value === '1' }); } catch (x) { say('lists-state', x.message); }
+      loadLists();
+    });
+    const tdScope = el('td'); tdScope.append(scope);
+    tr.append(tdOn, name, el('td', l.enabled && l.updated ? num(l.rules) : '', 'num'), upd, tdScope, tdRm);
     return tr;
   }));
+  const ready = await call('GET', '/lists/ready');
+  const have = new Set(r.lists.map(l => l.source));
+  $('ready-list').replaceChildren(option('', 'A ready-made list…'), ...ready.filter(l => !have.has(l.source)).map(l => option(l.source, l.name)));
   if (document.activeElement !== $('rules')) $('rules').value = r.customRules;
   const rec = await call('GET', '/records');
   if (document.activeElement !== $('records')) $('records').value = rec.text;
   const devices = await call('GET', '/clients');
   const picked = $('check-device').value;
-  $('check-device').replaceChildren(option('', 'Asked by any device of the home'), ...devices.map(c => option(c.address, `Asked by ${c.name || c.address}`)));
+  $('check-device').replaceChildren(option('', 'Asked by any device of the home'), ...devices.map(c => option(c.address, t('Asked by {0}', c.name || c.address))));
   $('check-device').value = devices.some(c => c.address === picked) ? picked : '';
+  const o = await call('GET', '/options');
+  $('opt-race').checked = o.race; $('opt-stale').checked = o.serveStale; $('opt-block').value = String(o.blockMode);
+  $('opt-lookalike').checked = o.lookAlikes; $('opt-rebinding').checked = o.rebinding; $('opt-version').checked = o.versionCheck;
+  if (document.activeElement !== $('opt-fallback')) $('opt-fallback').value = o.fallback.join('\n');
   const fw = await call('GET', '/forwards');
   if (document.activeElement !== $('forwards')) $('forwards').value = fw.text;
   const s = await call('GET', '/status');
   if (document.activeElement !== $('upstream-servers')) $('upstream-servers').value = s.dns.upstreams.map(u => u.address).join('\n');
+  say('upstream-state', s.dns.upstreams.some(u => u.address === 'recursive') ? s.dns.recursiveProblem || '' : '');
 }
 
 $('add-form').addEventListener('submit', async e => {
   e.preventDefault(); say('add-error'); say('add-ok');
   const sources = $('add-sources').value.split(/[\s,]+/).map(s => s.trim()).filter(s => s && !s.startsWith('#') && !s.startsWith('!'));
   if (!sources.length) { say('add-error', 'Paste one or more list addresses.'); return; }
-  say('add-ok', sources.length === 1 ? 'Getting the list…' : `Getting ${sources.length} lists…`);
+  say('add-ok', sources.length === 1 ? 'Getting the list…' : t('Getting {0} lists…', sources.length));
   try {
     const r = await call('POST', '/lists', { sources });
-    say('add-ok', r.added.length ? `Added: ${r.added.join(', ')}.` : '');
+    say('add-ok', r.added.length ? t('Added: {0}.', r.added.join(', ')) : '');
     say('add-error', r.problems.join('\n'));
     $('add-sources').value = r.problems.filter(p => p.startsWith("Couldn't")).map(p => p.split(' ')[2].replace(/:$/, '')).join('\n');
     loadLists();
   } catch (x) { say('add-ok'); say('add-error', x.message); }
+});
+
+$('ready-add').addEventListener('click', async () => {
+  if (!$('ready-list').value) return;
+  say('add-error'); say('add-ok', 'Getting the list…');
+  try { const r = await call('POST', '/lists', { sources: [$('ready-list').value] }); say('add-ok', r.added.length ? t('Added: {0}.', r.added.join(', ')) : ''); say('add-error', r.problems.join('\n')); loadLists(); }
+  catch (x) { say('add-ok'); say('add-error', x.message); }
 });
 
 $('update-all').addEventListener('click', async () => {
@@ -291,7 +328,7 @@ $('update-all').addEventListener('click', async () => {
 
 $('rules-form').addEventListener('submit', async e => {
   e.preventDefault(); say('rules-error'); say('rules-ok');
-  try { const r = await call('PUT', '/rules', { text: $('rules').value }); say('rules-ok', `Saved. ${num(r.rules)} rules in use.`); }
+  try { const r = await call('PUT', '/rules', { text: $('rules').value }); say('rules-ok', t('Saved. {0} rules in use.', num(r.rules))); }
   catch (x) { say('rules-error', x.message); }
 });
 
@@ -302,6 +339,16 @@ $('upstream-form').addEventListener('submit', async e => {
   catch (x) { say('upstream-error', x.message); }
 });
 
+$('options-form').addEventListener('submit', async e => {
+  e.preventDefault(); say('options-error'); say('options-ok');
+  try {
+    await call('PUT', '/options', { race: $('opt-race').checked, serveStale: $('opt-stale').checked, blockMode: Number($('opt-block').value),
+      fallback: $('opt-fallback').value.split('\n').map(s => s.trim()).filter(Boolean),
+      lookAlikes: $('opt-lookalike').checked, rebinding: $('opt-rebinding').checked, versionCheck: $('opt-version').checked });
+    say('options-ok', 'Saved.');
+  } catch (x) { say('options-error', x.message); }
+});
+
 $('forwards-form').addEventListener('submit', async e => {
   e.preventDefault(); say('forwards-error'); say('forwards-ok');
   try { await call('PUT', '/forwards', { text: $('forwards').value }); say('forwards-ok', 'Saved.'); }
@@ -310,7 +357,7 @@ $('forwards-form').addEventListener('submit', async e => {
 
 $('records-form').addEventListener('submit', async e => {
   e.preventDefault(); say('records-error'); say('records-ok');
-  try { const r = await call('PUT', '/records', { text: $('records').value }); say('records-ok', `Saved. ${num(r.names)} names answered here.`); }
+  try { const r = await call('PUT', '/records', { text: $('records').value }); say('records-ok', t('Saved. {0} names answered here.', num(r.names))); }
   catch (x) { say('records-error', x.message); }
 });
 
@@ -321,14 +368,14 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], DAY_NAMES = ['Su
 // A list of "hours" rules under a label: each two times and the days, with Remove; Add hours starts one.
 function hoursList(host, label, from, to) {
   const rows = el('div');
-  const add = el('button', 'Add hours'); add.type = 'button'; add.setAttribute('aria-label', `${label}: add hours`);
+  const add = el('button', 'Add hours'); add.type = 'button'; add.setAttribute('aria-label', t('{0}: add hours', label));
   const head = el('div', null, 'row hours-head'); head.append(el('b', label), add);
   host.replaceChildren(head, rows);
   const row = h => {
-    const a = el('input'); a.type = 'time'; a.value = h.from; a.setAttribute('aria-label', `${label}: from`);
-    const b = el('input'); b.type = 'time'; b.value = h.to; b.setAttribute('aria-label', `${label}: to`);
+    const a = el('input'); a.type = 'time'; a.value = h.from; a.setAttribute('aria-label', t('{0}: from', label));
+    const b = el('input'); b.type = 'time'; b.value = h.to; b.setAttribute('aria-label', t('{0}: to', label));
     const days = DAYS.map((d, i) => { const c = el('input'); c.type = 'checkbox'; c.checked = h.days.includes(i); c.setAttribute('aria-label', DAY_NAMES[i]); const l = el('label', null, 'day'); l.append(c, el('span', d)); return [c, l]; });
-    const remove = el('button', 'Remove'); remove.type = 'button'; remove.setAttribute('aria-label', `${label}: remove these hours`);
+    const remove = el('button', 'Remove'); remove.type = 'button'; remove.setAttribute('aria-label', t('{0}: remove these hours', label));
     const r = el('div', null, 'row hours'); r.append(el('span', 'from'), a, el('span', 'to'), b, ...days.map(d => d[1]), remove);
     r.read = () => ({ from: a.value, to: b.value, days: days.flatMap((d, i) => d[0].checked ? [i] : []) });
     for (const i of [a, b, ...days.map(d => d[0])]) i.addEventListener('change', savePolicy);
@@ -339,13 +386,21 @@ function hoursList(host, label, from, to) {
   return { get: () => [...rows.children].map(r => r.read()), set: list => rows.replaceChildren(...list.map(row)) };
 }
 
+// Where a policy starts for an age: its categories, the groups of services blocked whole, safe search, bedtime.
+const PRESETS = {
+  small: { name: 'Under 8', categories: ['adult', 'gambling', 'dating', 'drugs', 'piracy', 'scams', 'bypass'], groups: ['Social networks', 'Messaging', 'Dating', 'Gambling and betting', 'Shopping', 'Artificial intelligence'], bed: ['20:00', '07:00'] },
+  child: { name: '8 to 12', categories: ['adult', 'gambling', 'dating', 'drugs', 'piracy', 'scams', 'bypass'], groups: ['Social networks', 'Dating', 'Gambling and betting'], bed: ['21:00', '07:00'] },
+  teen: { name: 'Teen', categories: ['adult', 'gambling', 'drugs', 'scams', 'bypass'], groups: ['Dating', 'Gambling and betting'], bed: ['22:30', '07:00'] },
+};
+let limits = {};
 let policyFor = '', logos = null;   // the services' logos (icons.json), read once
 const hoursOffline = hoursList($('hours-offline'), 'No internet at these hours', '22:00', '07:00');
 const hoursServices = hoursList($('hours-services'), 'Block the services only at these hours (always, when there are none)', '16:00', '19:00');
 const option = (value, text) => { const o = el('option', text); o.value = value; return o; };
 
 async function loadPolicy() {
-  const [groups, p, clients, kinds] = await Promise.all([call('GET', '/services'), call('GET', '/profiles'), call('GET', '/clients'), call('GET', '/categories')]);
+  const [groups, p, clients, kinds, used] = await Promise.all([call('GET', '/services'), call('GET', '/profiles'), call('GET', '/clients'), call('GET', '/categories'),
+    call('GET', '/usage' + (policyFor ? '?profile=' + encodeURIComponent(policyFor) : ''))]);
   logos ??= await fetch('/icons.json').then(r => r.json()).then(j => j.icons).catch(() => ({}));
   const profile = p.profiles.find(x => x.id === policyFor);
   if (!profile) policyFor = '';
@@ -367,23 +422,51 @@ async function loadPolicy() {
         try { await call('PUT', '/clients/profile', { device: r.send, profile: i.checked ? profile.id : null }); } catch (x) { say('policy-error', x.message); }
         loadPolicy();
       });
-      const l = el('label', null, 'svc'); l.append(el('span', r.label + (r.profile && r.profile !== profile.id ? ` · now in ${names.get(r.profile) || 'another profile'}` : '')), i);
+      const l = el('label', null, 'svc'); l.append(el('span', r.label + (r.profile && r.profile !== profile.id ? t(' · now in {0}', names.get(r.profile) || t('another profile')) : '')), i);
       return l;
     }));
     if (!rows.length) $('profile-devices').replaceChildren(el('span', 'No device has asked yet.', 'muted'));
+    // the lists kept for the profiles that pick them (Filters: "The profiles that pick it")
+    const own = (await call('GET', '/lists')).lists.filter(l => l.profilesOnly);
+    $('profile-lists').replaceChildren(...own.map(l => {
+      const i = el('input'); i.type = 'checkbox'; i.dataset.source = l.source; i.checked = (policy.ownLists || []).includes(l.source);
+      i.addEventListener('change', savePolicy);
+      const row = el('label', null, 'check'); row.append(i, el('span', t('Also the list {0}', l.name)));
+      return row;
+    }));
+    if (document.activeElement !== $('profile-upstreams')) $('profile-upstreams').value = (policy.upstreams || []).join('\n');
   }
 
   $('policy-safe').checked = policy.safeSearch;
+  // Daily time for a service: a row each, with what was used today, and a row to add one
+  limits = { ...(policy.limits || {}) };
+  const names = new Map(groups.flatMap(g => g.services.map(s => [s.id, s.name])));
+  const minutes = (value, id) => { const s = el('select'); for (const m of [15, 30, 45, 60, 90, 120, 180, 240]) s.append(option(String(m), m < 60 ? t('{0} minutes a day', m) : (m === 60 ? t('1 hour a day') : t('{0} hours a day', m / 60)))); s.value = String(value); if (id) s.id = id; return s; };
+  const rows = Object.entries(limits).map(([id, m]) => {
+    const pick = minutes(m); pick.setAttribute('aria-label', t('Daily time for {0}', names.get(id) || id));
+    pick.addEventListener('change', () => { limits[id] = Number(pick.value); savePolicy(); });
+    const remove = el('button', 'Remove'); remove.type = 'button'; remove.setAttribute('aria-label', t('Remove the daily time for {0}', names.get(id) || id));
+    remove.addEventListener('click', () => { delete limits[id]; savePolicy(); });
+    const row = el('div', null, 'row hours'); row.append(el('b', names.get(id) || id), pick, el('span', t('{0} min used today', used[id] || 0)), remove);
+    return row;
+  });
+  const which = el('select', null); which.id = 'limit-service'; which.setAttribute('aria-label', t('Service to give a daily time'));
+  for (const g of groups) { const og = document.createElement('optgroup'); og.label = g.name; og.append(...g.services.filter(s => !(s.id in limits)).map(s => option(s.id, s.name))); if (og.children.length) which.append(og); }
+  const much = minutes(60, 'limit-minutes'); much.setAttribute('aria-label', t('How long a day'));
+  const add = el('button', 'Add'); add.type = 'button'; add.addEventListener('click', () => { if (which.value) { limits[which.value] = Number(much.value); savePolicy(); } });
+  const adder = el('div', null, 'row hours'); adder.append(which, much, add);
+  const head = el('div', null, 'row hours-head'); head.append(el('b', 'Time a day for a service'));
+  $('policy-limits').replaceChildren(head, ...rows, adder, el('p', 'Counted from the names a device asks for, so it is an estimate: a few minutes either way. Past its time a service is blocked until midnight.', 'muted small'));
   $('policy-categories').replaceChildren(...kinds.map(k => {
     const i = el('input'); i.type = 'checkbox'; i.dataset.category = k.id; i.checked = (policy.categories || []).includes(k.id);
     i.addEventListener('change', savePolicy);
-    const l = el('label', null, 'check'); l.append(i, el('span', `Block ${k.name.toLowerCase()} (a list kept up to date for it)`));
+    const l = el('label', null, 'check'); l.append(i, el('span', t('Block {0}', lang === 'en' ? k.name[0].toLowerCase() + k.name.slice(1) : t(k.name)))); l.title = t('A list kept up to date for it. An allow rule of your own opens a site it has wrong.');
     return l;
   }));
   hoursOffline.set(policy.offline);
   hoursServices.set(policy.serviceHours);
   const lifted = policy.liftedUntil && new Date(policy.liftedUntil) > new Date();
-  say('lift-state', lifted ? `The blocks are lifted until ${new Date(policy.liftedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : '');
+  say('lift-state', lifted ? t('The blocks are lifted until {0}.', new Date(policy.liftedUntil).toLocaleTimeString(document.documentElement.lang, { hour: '2-digit', minute: '2-digit' })) : '');
   $('lift').hidden = $('lift-for').hidden = lifted;
   $('unlift').hidden = !lifted;
 
@@ -415,10 +498,10 @@ async function loadPolicy() {
       if (!s.domains) return l;
       // one of the home's own: its domains under its name, and a way to take it away
       l.children[1].append(el('small', s.domains.join(', ')));
-      const remove = el('button', 'Remove'); remove.type = 'button'; remove.setAttribute('aria-label', `Remove the service ${s.name}`);
+      const remove = el('button', 'Remove'); remove.type = 'button'; remove.setAttribute('aria-label', t('Remove the service {0}', s.name));
       remove.addEventListener('click', async e => {
         e.preventDefault();
-        if (!confirm(`Remove "${s.name}"? It is unblocked everywhere.`)) return;
+        if (!confirm(t('Remove "{0}"? It is unblocked everywhere.', s.name))) return;
         try { await call('DELETE', '/services/' + encodeURIComponent(s.id)); } catch (x) { say('policy-error', x.message); }
         loadPolicy();
       });
@@ -436,12 +519,17 @@ async function savePolicy() {
     services: [...$('services').querySelectorAll('input:checked')].map(i => i.dataset.id),
     serviceHours: hoursServices.get(), offline: hoursOffline.get(),
     categories: [...$('policy-categories').querySelectorAll('input:checked')].map(i => i.dataset.category),
+    limits,
+    ownLists: policyFor ? [...$('profile-lists').querySelectorAll('input:checked')].map(i => i.dataset.source) : [],
+    upstreams: policyFor ? $('profile-upstreams').value.split(/[\s,]+/).filter(Boolean) : [],
   };
   let problem = '';
   try { await call('PUT', '/policy', { profile: policyFor || null, policy }); } catch (x) { problem = x.message; }
   await loadPolicy();
   say('policy-error', problem);
 }
+
+$('profile-upstreams').addEventListener('change', savePolicy);
 
 // One more thing on this page, then the page again; what goes wrong is said above it.
 async function policyDo(work) {
@@ -453,17 +541,26 @@ async function policyDo(work) {
 
 $('policy-for').addEventListener('change', () => policyDo(async () => {
   if ($('policy-for').value !== '+') { policyFor = $('policy-for').value; return; }
-  const name = prompt('A name for the profile, like Kids or Guests:');
+  const name = prompt(t('A name for the profile, like Kids or Guests:'));
   if (name) policyFor = (await call('POST', '/profiles', { name })).id;
 }));
 $('profile-rename').addEventListener('click', () => policyDo(async () => {
-  const name = prompt('The profile\'s name:', $('profile-name').textContent);
+  const name = prompt(t('The profile\'s name:'), $('profile-name').textContent);
   if (name) await call('PUT', '/profiles/' + encodeURIComponent(policyFor), { name });
 }));
 $('profile-delete').addEventListener('click', () => policyDo(async () => {
-  if (confirm(`Delete the profile "${$('profile-name').textContent}"? Its devices follow the home's settings again.`)) await call('DELETE', '/profiles/' + encodeURIComponent(policyFor));
+  if (confirm(t('Delete the profile "{0}"? Its devices follow the home\'s settings again.', $('profile-name').textContent))) await call('DELETE', '/profiles/' + encodeURIComponent(policyFor));
 }));
 for (const id of ['policy-lists', 'policy-safe']) $(id).addEventListener('change', savePolicy);
+for (const b of document.querySelectorAll('[data-preset]')) b.addEventListener('click', () => {
+  const preset = PRESETS[b.dataset.preset];
+  if (!confirm(t('Set these settings as for "{0}"? The services, categories, safe search and hours without internet here are replaced; you can change any of them after.', preset.name))) return;
+  for (const i of $('policy-categories').querySelectorAll('input')) i.checked = preset.categories.includes(i.dataset.category);
+  for (const card of $('services').children) { const on = preset.groups.includes(card.querySelector('h3').textContent); for (const i of card.querySelectorAll('input')) i.checked = on; }
+  $('policy-safe').checked = true;
+  hoursOffline.set([{ from: preset.bed[0], to: preset.bed[1], days: [0, 1, 2, 3, 4, 5, 6] }]);
+  savePolicy();
+});
 for (const [id, value] of [['svc-all', true], ['svc-none', false]])
   $(id).addEventListener('click', () => { for (const i of $('services').querySelectorAll('input')) i.checked = value; savePolicy(); });
 $('lift').addEventListener('click', () => policyDo(() => call('POST', '/policy/lift', { profile: policyFor || null, minutes: Number($('lift-for').value) })));
@@ -484,7 +581,7 @@ async function loadLog() {
   if (logClient) q.set('client', logClient);
   $('log-client').hidden = !logClient;
   if (logClient) {
-    const clear = el('button', '×'); clear.setAttribute('aria-label', 'Show every device');
+    const clear = el('button', '×'); clear.setAttribute('aria-label', t('Show every device'));
     clear.addEventListener('click', () => { logClient = logClientName = ''; loadLog(); });
     $('log-client').replaceChildren(el('span', 'Device ' + (logClientName || logClient)), clear);
   }
@@ -492,8 +589,8 @@ async function loadLog() {
   if (document.activeElement !== $('log-days')) $('log-days').value = String(s.dns.logDays);
   $('log').replaceChildren(...rows.map(r => {
     const tr = el('tr', null, r.blockedBy ? 'blocked-row' : null);
-    const status = r.blockedBy ? `Blocked · ${r.blockedBy}` : r.noAnswer ? 'No answer from upstream'
-      : r.note ? `Allowed · ${r.note}` : r.local ? 'Allowed · local record' : r.cached ? 'Allowed · from the cache' : 'Allowed';
+    const status = r.blockedBy ? t('Blocked · {0}', r.blockedBy) : r.noAnswer ? 'No answer from upstream'
+      : r.note ? t('Allowed · {0}', r.note) : r.local ? 'Allowed · local record' : r.cached ? 'Allowed · from the cache' : 'Allowed';
     const act = el('button', r.blockedBy ? 'Allow' : 'Block');
     act.setAttribute('aria-label', `${r.blockedBy ? 'Allow' : 'Block'} ${r.name}`);
     act.addEventListener('click', () => addRule(r.blockedBy ? `@@||${r.name}^` : `||${r.name}^`));
@@ -501,7 +598,7 @@ async function loadLog() {
     const device = el('td', r.device || r.client || '', 'name');
     if (r.device) device.title = r.client;
     const today = new Date(r.time).toDateString() === new Date().toDateString();
-    tr.append(el('td', today ? new Date(r.time).toLocaleTimeString() : new Date(r.time).toLocaleString()), device, el('td', r.name, 'name'),
+    tr.append(el('td', today ? new Date(r.time).toLocaleTimeString(document.documentElement.lang) : new Date(r.time).toLocaleString(document.documentElement.lang)), device, el('td', r.name, 'name'),
       el('td', r.type), el('td', status), el('td', r.ms, 'num'), tdAct);
     return tr;
   }));
@@ -514,8 +611,8 @@ async function addRule(rule) {
     const r = await call('GET', '/lists');
     const text = r.customRules.split(/\r?\n/).includes(rule) ? r.customRules : (r.customRules.trimEnd() + '\n' + rule).trim();
     await call('PUT', '/rules', { text });
-    alert(`${rule} is in the custom rules now, for every device.`);
-  } catch (x) { alert(x.message); }
+    alert(t('{0} is in the custom rules now, for every device.', rule));
+  } catch (x) { alert(t(x.message)); }
 }
 
 let searchTimer;
@@ -527,7 +624,7 @@ $('log-days').addEventListener('change', async () => {
   try { await call('PUT', '/log/days', { days: Number($('log-days').value) }); } catch (x) { say('log-error', x.message); }
 });
 $('log-clear').addEventListener('click', async () => {
-  if (!confirm('Clear the query log of every device, in memory and on disk? The dashboard keeps its numbers.')) return;
+  if (!confirm(t('Clear the query log of every device, in memory and on disk? The dashboard keeps its numbers.'))) return;
   say('log-error');
   try { await call('DELETE', '/log'); loadLog(); } catch (x) { say('log-error', x.message); }
 });
@@ -540,30 +637,32 @@ async function loadClients() {
     const tr = el('tr');
     const label = c.name || c.address;
     const pick = el('button', label, 'link-like');
-    pick.setAttribute('aria-label', `Show the queries of ${label}`);
+    pick.setAttribute('aria-label', t('Show the queries of {0}', label));
     pick.addEventListener('click', () => { logClient = c.address; logClientName = c.name || ''; location.hash = '#log'; });
     const td = el('td', null, 'name'); td.append(pick);
     const rename = el('button', 'Name');
-    rename.setAttribute('aria-label', `Name ${label}`);
+    rename.setAttribute('aria-label', t('Name {0}', label));
     rename.addEventListener('click', async () => {
-      const name = prompt(`A name for ${c.address}${c.host ? ` (on the network: ${c.host})` : ''}. Leave it empty for the network's name.`, c.name || '');
+      const name = prompt(c.host ? t("A name for {0} (on the network: {1}). Leave it empty for the network's name.", c.address, c.host) : t("A name for {0}. Leave it empty for the network's name.", c.address), c.name || '');
       if (name === null) return;
-      try { await call('PUT', '/clients/name', { address: c.address, name }); loadClients(); } catch (x) { alert(x.message); }
+      try { await call('PUT', '/clients/name', { address: c.address, name }); loadClients(); } catch (x) { alert(t(x.message)); }
     });
     const tdRename = el('td'); tdRename.append(rename);
     const rules = el('select');
     rules.append(option('', "The home's"), ...p.profiles.map(x => option(x.id, x.name)));
     rules.value = c.profile || '';
-    rules.setAttribute('aria-label', `Profile of ${label}`);
+    rules.setAttribute('aria-label', t('Profile of {0}', label));
     rules.addEventListener('change', async () => {
-      try { await call('PUT', '/clients/profile', { device: c.address, profile: rules.value || null }); } catch (x) { alert(x.message); }
+      try { await call('PUT', '/clients/profile', { device: c.address, profile: rules.value || null }); } catch (x) { alert(t(x.message)); }
       loadClients();
     });
     const tdRules = el('td'); tdRules.append(rules);
-    tr.append(td, el('td', c.address), el('td', num(c.queries), 'num'), el('td', num(c.blocked), 'num'), el('td', when(c.last)), tdRename, tdRules);
+    const address = el('td', null, 'name'); address.append(el('span', c.address)); if (c.mac) address.append(el('small', c.mac));
+    tr.append(td, address, el('td', c.here ? num(c.queries) : '', 'num'), el('td', c.here ? num(c.blocked) : '', 'num'),
+      el('td', c.first ? new Date(c.first).toLocaleDateString(document.documentElement.lang) : ''), el('td', when(c.last)), tdRename, tdRules);
     return tr;
   }));
-  if (!rows.length) { const tr = el('tr'); const td = el('td', 'No device has asked yet.'); td.colSpan = 7; tr.append(td); $('clients').replaceChildren(tr); }
+  if (!rows.length) { const tr = el('tr'); const td = el('td', 'No device has asked yet.'); td.colSpan = 8; tr.append(td); $('clients').replaceChildren(tr); }
 }
 
 $('password-form').addEventListener('submit', async e => {
@@ -583,13 +682,13 @@ async function loadKeys() {
     const text = document.createElement('span');
     text.textContent = k.name + ' ';
     const when = document.createElement('small');
-    when.textContent = 'made ' + new Date(k.created).toLocaleDateString();
+    when.textContent = t('made {0}', new Date(k.created).toLocaleDateString(document.documentElement.lang));
     text.append(when);
     const remove = document.createElement('button');
-    remove.textContent = 'Remove';
-    remove.setAttribute('aria-label', `Remove the key ${k.name}`);
+    remove.textContent = t('Remove');
+    remove.setAttribute('aria-label', t('Remove the key {0}', k.name));
     remove.addEventListener('click', async () => {
-      if (!confirm(`Remove the key "${k.name}"? Net Labs on that PC can't manage this filter after.`)) return;
+      if (!confirm(t('Remove the key "{0}"? Net Labs on that PC can\'t manage this filter after.', k.name))) return;
       try { await call('DELETE', '/keys/' + encodeURIComponent(k.name)); loadKeys(); } catch (x) { say('key-error', x.message); }
     });
     li.append(text, remove);
@@ -608,14 +707,261 @@ $('key-form').addEventListener('submit', async e => {
   } catch (x) { say('key-error', x.message); }
 });
 
-const loadSettings = () => Promise.all([loadKeys(), loadEncrypted(), loadDhcp()]);
+const loadSettings = () => Promise.all([loadKeys(), loadEncrypted(), loadDhcp(), loadNotify(), loadAccess(), loadFollow(), loadAcme(), loadIpv6()]);
+
+// ---------------- Let's Encrypt ----------------
+
+let acmeTimer;
+async function loadAcme() {
+  const a = await call('GET', '/acme');
+  for (const [id, v] of [['acme-domain', a.domain], ['acme-email', a.email]]) if (document.activeElement !== $(id)) $(id).value = v;
+  $('acme-proof').value = a.proof; $('acme-token-row').hidden = a.proof === 'http';
+  say('acme-token-note', a.tokenSet && a.proof !== 'http' ? 'A token is kept. It is never shown again: leave this empty to keep it.' : '');
+  $('acme-off').hidden = !a.domain;
+  if (a.domain) $('acme').open = true;
+  say('acme-state', a.state || (a.domain ? '' : 'Off.'));
+  $('acme-state').classList.toggle('bad', !!a.state && a.state.startsWith('No certificate'));
+  clearTimeout(acmeTimer);
+  if (a.working) acmeTimer = setTimeout(() => { loadAcme(); loadEncrypted(); }, 3000);
+}
+$('acme-proof').addEventListener('change', () => { $('acme-token-row').hidden = $('acme-proof').value === 'http'; });
+async function acmeSave(body) {
+  say('acme-error');
+  try { await call('PUT', '/acme', body); $('acme-token').value = ''; } catch (x) { say('acme-error', x.message); }
+  setTimeout(loadAcme, 500);
+}
+$('acme-save').addEventListener('click', () => acmeSave({ domain: $('acme-domain').value, email: $('acme-email').value, proof: $('acme-proof').value, token: $('acme-token').value, agree: $('acme-agree').checked }));
+$('acme-off').addEventListener('click', () => acmeSave({ domain: '' }));
+
+// ---------------- IPv6 ----------------
+
+async function loadIpv6() {
+  const v = await call('GET', '/ipv6');
+  $('ipv6-on').checked = v.on; say('ipv6-state', v.state || '');
+}
+$('ipv6-on').addEventListener('change', async () => {
+  say('ipv6-error');
+  try { await call('PUT', '/ipv6', { on: $('ipv6-on').checked }); } catch (x) { say('ipv6-error', x.message); }
+  loadIpv6();
+});
+
+// ---------------- A second server ----------------
+
+async function loadFollow() {
+  const f = await call('GET', '/follow');
+  if (document.activeElement !== $('fl-url')) $('fl-url').value = f.url;
+  say('fl-note', f.keySet ? 'A key is kept. It is never shown again: leave this empty to keep it.' : '');
+  $('fl-stop').hidden = !f.url;
+  $('fl-state').classList.toggle('bad', !!f.error);
+  say('fl-state', !f.url ? 'This server keeps its own settings.' : f.error || (f.at ? t('Following {0}: settings taken at {1}.', f.url, new Date(f.at).toLocaleTimeString(document.documentElement.lang)) : t('Following {0}.', f.url)));
+}
+async function follow(url, key) {
+  say('fl-error');
+  try { await call('PUT', '/follow', { url, key }); $('fl-key').value = ''; } catch (x) { say('fl-error', x.message); }
+  loadFollow();
+}
+$('follow-form').addEventListener('submit', e => { e.preventDefault(); follow($('fl-url').value, $('fl-key').value); });
+$('fl-stop').addEventListener('click', () => follow('', ''));
+
+// ---------------- Two-step sign-in; who may ask and what is kept ----------------
+
+async function loadAccess() {
+  const a = await call('GET', '/access');
+  $('ac-allowed').value = a.allowed; $('ac-blocked').value = a.blocked; $('ac-stats').value = String(a.statsDays); $('ac-anon').checked = a.anonymize;
+  $('ac-https').value = a.httpsPort;
+  say('ac-https-note', '0 for none. It uses the certificate of Encrypted DNS below, and applies when Net Labs Home starts again.'
+    + (a.httpsPort ? (a.httpsNow ? ' It is on now.' : ' It is not on now: started before the port was set, or the certificate does not read.') : ''));
+  say('totp-state', a.twoStep ? 'On: signing in asks for a code too.' : 'Off: the password alone signs in.');
+  $('totp-start').hidden = a.twoStep; $('totp-off-form').hidden = !a.twoStep; $('totp-new').hidden = true;
+  $('login-code-row').hidden = !a.twoStep; $('login-code').required = a.twoStep;
+}
+
+$('access-form').addEventListener('submit', async e => {
+  e.preventDefault(); say('ac-error'); say('ac-ok');
+  try {
+    await call('PUT', '/access', { allowed: $('ac-allowed').value, blocked: $('ac-blocked').value, statsDays: Number($('ac-stats').value), anonymize: $('ac-anon').checked, httpsPort: Number($('ac-https').value) || 0 });
+    say('ac-ok', 'Saved.'); loadAccess();
+  } catch (x) { say('ac-error', x.message); }
+});
+
+$('totp-start').addEventListener('click', async () => {
+  say('totp-error');
+  try {
+    const t = await call('POST', '/totp/start');
+    say('totp-secret', t.secret); $('totp-uri').href = t.uri; $('totp-new').hidden = false; $('totp-start').hidden = true; $('totp-code').focus();
+  } catch (x) { say('totp-error', x.message); }
+});
+$('totp-form').addEventListener('submit', async e => {
+  e.preventDefault(); say('totp-error');
+  try { await call('POST', '/totp/confirm', { code: $('totp-code').value }); $('totp-code').value = ''; loadAccess(); } catch (x) { say('totp-error', x.message); }
+});
+$('totp-off-form').addEventListener('submit', async e => {
+  e.preventDefault(); say('totp-error');
+  try { await call('POST', '/totp/off', { password: $('totp-off-password').value }); $('totp-off-password').value = ''; loadAccess(); } catch (x) { say('totp-error', x.message); }
+});
+
+// ---------------- Notifications ----------------
+
+async function loadNotify() {
+  const [n, p] = await Promise.all([call('GET', '/notify'), call('GET', '/profiles')]);
+  for (const [id, value] of [['nt-webhook', n.webhook], ['nt-host', n.smtpHost], ['nt-port', n.smtpPort], ['nt-user', n.smtpUser], ['nt-from', n.from], ['nt-to', n.to]])
+    if (document.activeElement !== $(id)) $(id).value = value;
+  say('nt-password-note', n.passwordSet ? 'A password is kept. It is never shown again: leave it empty to keep it.' : '');
+  $('nt-new').checked = n.newDevices; $('nt-requests').checked = n.requests; $('nt-digest').checked = n.digest;
+  $('nt-quarantine').replaceChildren(option('', "no profile: it follows the home's settings"), ...p.profiles.map(x => option(x.id, t('the profile {0}', x.name))));
+  $('nt-quarantine').value = n.quarantine || '';
+  for (const h of document.querySelectorAll('.here')) h.textContent = location.host;
+  if (n.lastError) say('nt-error', 'The last message was not sent. ' + n.lastError);
+}
+
+const notifyBody = () => ({ webhook: $('nt-webhook').value, smtpHost: $('nt-host').value, smtpPort: Number($('nt-port').value) || 587, smtpUser: $('nt-user').value, smtpPassword: $('nt-password').value,
+  from: $('nt-from').value, to: $('nt-to').value, newDevices: $('nt-new').checked, requests: $('nt-requests').checked, digest: $('nt-digest').checked, quarantine: $('nt-quarantine').value || null });
+
+$('notify-form').addEventListener('submit', async e => {
+  e.preventDefault(); say('nt-error'); say('nt-ok');
+  try { await call('PUT', '/notify', notifyBody()); $('nt-password').value = ''; say('nt-ok', 'Saved.'); loadNotify(); } catch (x) { say('nt-error', x.message); }
+});
+$('nt-test').addEventListener('click', async () => {
+  say('nt-error'); say('nt-ok', 'Sending…');
+  try { await call('PUT', '/notify', notifyBody()); $('nt-password').value = ''; await call('POST', '/notify/test'); say('nt-ok', 'Sent. Look where your word goes.'); }
+  catch (x) { say('nt-ok'); say('nt-error', x.message); }
+});
 
 // ---------------- Encrypted DNS ----------------
+
+// A QR code of a short text (byte mode, error correction M, versions 1 to 10: up to 213 bytes), as an SVG, after
+// ISO/IEC 18004 and Nayuki's reference implementation. For the phone to open its profile without typing the address.
+function qr(text) {
+  const data = [...new TextEncoder().encode(text)];
+  // per version: all codewords, error correction codewords per block, blocks
+  const V = [null, [26, 10, 1], [44, 16, 1], [70, 26, 1], [100, 18, 2], [134, 24, 2], [172, 16, 4], [196, 18, 4], [242, 22, 4], [292, 22, 5], [346, 26, 5]];
+  const ALIGN = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]];
+  let ver = 1;
+  for (; ver <= 10; ver++) { const [total, ec, blocks] = V[ver]; if (4 + (ver < 10 ? 8 : 16) + 8 * data.length <= (total - ec * blocks) * 8) break; }
+  if (ver > 10) throw new Error('Too long for a QR code here');
+  const [total, ecLen, blocks] = V[ver], capacity = total - ecLen * blocks, size = ver * 4 + 17;
+
+  // the bits: mode, length, bytes, terminator, padding
+  const bits = [];
+  const put = (v, n) => { for (let i = n - 1; i >= 0; i--) bits.push((v >>> i) & 1); };
+  put(4, 4); put(data.length, ver < 10 ? 8 : 16); for (const b of data) put(b, 8);
+  put(0, Math.min(4, capacity * 8 - bits.length)); while (bits.length % 8) bits.push(0);
+  const words = []; for (let i = 0; i < bits.length; i += 8) words.push(bits.slice(i, i + 8).reduce((a, b) => a << 1 | b, 0));
+  for (let pad = 0xEC; words.length < capacity; pad ^= 0xEC ^ 0x11) words.push(pad);
+
+  // Reed-Solomon over GF(256), per block, then the blocks interleaved
+  const mul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; } return z; };
+  const divisor = new Array(ecLen).fill(0); divisor[ecLen - 1] = 1;
+  for (let i = 0, root = 1; i < ecLen; i++, root = mul(root, 2))
+    for (let j = 0; j < ecLen; j++) { divisor[j] = mul(divisor[j], root); if (j + 1 < ecLen) divisor[j] ^= divisor[j + 1]; }
+  const ecOf = block => { const r = new Array(ecLen).fill(0); for (const b of block) { const f = b ^ r.shift(); r.push(0); for (let i = 0; i < ecLen; i++) r[i] ^= mul(divisor[i], f); } return r; };
+  const shortLen = Math.floor(total / blocks), shorts = blocks - total % blocks, parts = [];
+  for (let i = 0, at = 0; i < blocks; i++) {
+    const block = words.slice(at, at += shortLen - ecLen + (i < shorts ? 0 : 1));
+    parts.push([...block, ...(i < shorts ? [0] : []), ...ecOf(block)]);   // a short block gets a place holder, skipped below
+  }
+  const codewords = [];
+  for (let i = 0; i <= shortLen; i++) parts.forEach((p, j) => { if (i !== shortLen - ecLen || j >= shorts) if (i < p.length) codewords.push(p[i]); });
+
+  // the fixed patterns
+  const dark = [...Array(size)].map(() => new Array(size).fill(false)), fixed = [...Array(size)].map(() => new Array(size).fill(false));
+  const set = (x, y, d) => { dark[y][x] = d; fixed[y][x] = true; };
+  for (let i = 0; i < size; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+  for (const [cx, cy] of [[3, 3], [size - 4, 3], [3, size - 4]])
+    for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const x = cx + dx, y = cy + dy, d = Math.max(Math.abs(dx), Math.abs(dy));
+      if (x >= 0 && x < size && y >= 0 && y < size) set(x, y, d !== 2 && d !== 4);
+    }
+  const al = ALIGN[ver], last = al.length - 1;
+  al.forEach((x, i) => al.forEach((y, j) => {
+    if ((i === 0 && j === 0) || (i === 0 && j === last) || (i === last && j === 0)) return;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(x + dx, y + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+  }));
+  const format = mask => {
+    const d = mask;   // level M is 00
+    let r = d; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+    const b = ((d << 10) | r) ^ 0x5412, bit = i => ((b >>> i) & 1) === 1;
+    for (let i = 0; i <= 5; i++) set(8, i, bit(i));
+    set(8, 7, bit(6)); set(8, 8, bit(7)); set(7, 8, bit(8));
+    for (let i = 9; i < 15; i++) set(14 - i, 8, bit(i));
+    for (let i = 0; i < 8; i++) set(size - 1 - i, 8, bit(i));
+    for (let i = 8; i < 15; i++) set(8, size - 15 + i, bit(i));
+    set(8, size - 8, true);
+  };
+  format(0);
+  if (ver >= 7) {
+    let r = ver; for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1F25);
+    const b = (ver << 12) | r;
+    for (let i = 0; i < 18; i++) { const d = ((b >>> i) & 1) === 1, a = size - 11 + i % 3, c = Math.floor(i / 3); set(a, c, d); set(c, a, d); }
+  }
+
+  // the codewords, two columns at a time, up and down from the right
+  for (let right = size - 1, i = 0; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let v = 0; v < size; v++) for (let j = 0; j < 2; j++) {
+      const x = right - j, y = ((right + 1) & 2) === 0 ? size - 1 - v : v;
+      if (!fixed[y][x] && i < codewords.length * 8) { dark[y][x] = ((codewords[i >>> 3] >>> (7 - (i & 7))) & 1) === 1; i++; }
+    }
+  }
+
+  // the mask that leaves the fewest look-alikes of the fixed patterns
+  const MASKS = [(x, y) => (x + y) % 2, (x, y) => y % 2, x => x % 3, (x, y) => (x + y) % 3, (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2,
+    (x, y) => x * y % 2 + x * y % 3, (x, y) => (x * y % 2 + x * y % 3) % 2, (x, y) => ((x + y) % 2 + x * y % 3) % 2];
+  const flip = m => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fixed[y][x] && MASKS[m](x, y) === 0) dark[y][x] = !dark[y][x]; };
+  const penalty = () => {
+    let p = 0, darks = 0;
+    const line = get => {
+      let run = 1;
+      for (let i = 1; i <= size; i++) {
+        if (i < size && get(i) === get(i - 1)) run++;
+        else { if (run >= 5) p += run - 2; run = 1; }
+      }
+      for (let i = 0; i + 11 <= size; i++) {
+        const s = Array.from({ length: 11 }, (_, k) => get(i + k) ? 1 : 0).join('');
+        if (s === '10111010000' || s === '00001011101') p += 40;
+      }
+    };
+    for (let k = 0; k < size; k++) { line(i => dark[k][i]); line(i => dark[i][k]); }
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      if (dark[y][x]) darks++;
+      if (x < size - 1 && y < size - 1 && dark[y][x] === dark[y][x + 1] && dark[y][x] === dark[y + 1][x] && dark[y][x] === dark[y + 1][x + 1]) p += 3;
+    }
+    return p + Math.floor(Math.abs(darks * 20 - size * size * 10) / (size * size)) * 10;
+  };
+  let best = 0, least = Infinity;
+  for (let m = 0; m < 8; m++) { flip(m); format(m); const p = penalty(); if (p < least) { least = p; best = m; } flip(m); }
+  flip(best); format(best);
+
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
+  svg.setAttribute('viewBox', `-4 -4 ${size + 8} ${size + 8}`); svg.setAttribute('class', 'qr'); svg.setAttribute('role', 'img');
+  let d = '';
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (dark[y][x]) d += `M${x} ${y}h1v1h-1z`;
+  path.setAttribute('d', d); svg.append(path);
+  qr.matrix = dark; qr.fixed = fixed;   // for the checks
+  return svg;
+}
+
+// A button that shows, under it, a QR code of the address of an Apple profile, and the link itself.
+function appleQr(address, label) {
+  const wrap = el('div', null, 'qr-box');
+  const b = el('button', 'iPhone, iPad, Mac: QR code'); b.type = 'button'; b.setAttribute('aria-label', t('{0}: show the QR code', label)); b.setAttribute('aria-expanded', 'false');
+  const shown = el('div', null, 'qr-shown'); shown.hidden = true;
+  b.addEventListener('click', () => {
+    if (!shown.childElementCount) {
+      const code = qr(address); code.setAttribute('aria-label', t('QR code of {0}', address));
+      const link = el('a', address); link.href = address;
+      shown.append(code, el('small', 'Scan it with the camera, open the profile, then install it in Settings → General → VPN & Device Management.'), link);
+    }
+    shown.hidden = !shown.hidden; b.setAttribute('aria-expanded', String(!shown.hidden));
+  });
+  wrap.append(b, shown);
+  return wrap;
+}
 
 async function loadEncrypted() {
   const [e, p] = await Promise.all([call('GET', '/encrypted'), call('GET', '/profiles')]);
   const profileNames = new Map(p.profiles.map(x => [x.id, x.name]));
-  $('away-profile').replaceChildren(option('', "The home's settings"), ...p.profiles.map(x => option(x.id, `${x.name}'s settings`)));
+  $('away-profile').replaceChildren(option('', "The home's settings"), ...p.profiles.map(x => option(x.id, t('{0}\'s settings', x.name))));
   $('enc-on').checked = e.enabled;
   if (document.activeElement !== $('enc-cert')) $('enc-cert').value = e.certificate;
   if (document.activeElement !== $('enc-key')) $('enc-key').value = e.key;
@@ -624,16 +970,18 @@ async function loadEncrypted() {
   const name = (e.names[0] || '').replace(/^\*\./, ''), port = e.httpsPort === 443 ? '' : ':' + e.httpsPort;
   $('enc-state').classList.toggle('bad', e.enabled && !e.running);
   say('enc-state', !e.enabled ? '' : !e.running ? (e.error || 'Not running.')
-    : `Running for ${e.names.join(', ')}; the certificate ends on ${new Date(e.expires).toLocaleDateString()}. Android's Private DNS: ${name}${e.tlsPort === 853 ? '' : ' (only on port 853)'}. Browsers: https://${name}${port}/dns-query`);
+    : t('Running for {0}; the certificate ends on {1}. Android\'s Private DNS: {2}{3}. Browsers: https://{4}{5}/dns-query', e.names.join(', '), new Date(e.expires).toLocaleDateString(document.documentElement.lang), name, e.tlsPort === 853 ? '' : t(' (only on port 853)'), name, port));
+  $('enc-apple').replaceChildren(...(e.running ? [appleQr(location.origin + '/apple', "The home's profile")] : []));
   $('away-card').hidden = !e.running;
   $('away').replaceChildren(...e.away.map(d => {
     const li = el('li');
-    const text = el('span'); text.append(el('b', d.name + (d.profile ? ` · ${profileNames.get(d.profile) || 'a profile'}` : '')), el('small', `https://${name}${port}/dns-query/${d.token}`), el('small', `DNS over TLS: ${d.token}.${name}`));
-    const remove = el('button', 'Remove'); remove.type = 'button'; remove.setAttribute('aria-label', `Remove the device ${d.name}`);
+    const text = el('span'); text.append(el('b', d.name + (d.profile ? ` · ${profileNames.get(d.profile) || 'a profile'}` : '')), el('small', `https://${name}${port}/dns-query/${d.token}`), el('small', t('DNS over TLS: {0}.{1}', d.token, name)));
+    const remove = el('button', 'Remove'); remove.type = 'button'; remove.setAttribute('aria-label', t('Remove the device {0}', d.name));
     remove.addEventListener('click', async () => {
-      if (!confirm(`Remove "${d.name}"? Its address stops answering.`)) return;
+      if (!confirm(t('Remove "{0}"? Its address stops answering.', d.name))) return;
       try { await call('DELETE', '/encrypted/away/' + encodeURIComponent(d.name)); loadEncrypted(); } catch (x) { say('away-error', x.message); }
     });
+    text.append(appleQr(location.origin + '/apple/' + d.token, d.name));
     li.append(text, remove);
     return li;
   }));
@@ -660,11 +1008,11 @@ $('away-form').addEventListener('submit', async e => {
 async function loadDhcp() {
   const d = await call('GET', '/dhcp');
   $('dhcp-on').checked = d.enabled;
-  for (const [id, value] of [['dhcp-from', d.from], ['dhcp-to', d.to], ['dhcp-router', d.router], ['dhcp-fixed', d.fixed]])
+  for (const [id, value] of [['dhcp-from', d.from], ['dhcp-to', d.to], ['dhcp-router', d.router], ['dhcp-fixed', d.fixed], ['dhcp-second', d.secondDns || '']])
     if (document.activeElement !== $(id)) $(id).value = value;
   $('dhcp-hours').value = String(d.leaseHours);
   $('dhcp-state').classList.toggle('bad', d.enabled && !d.running);
-  say('dhcp-state', d.running ? `Running on ${d.server}'s network; devices are sent to the router ${d.routerInUse} and ask this filter for names.` : d.enabled ? (d.error || 'Not running.') : '');
+  say('dhcp-state', d.running ? t('Running on {0}\'s network; devices are sent to the router {1} and ask this filter for names.', d.server, d.routerInUse) : d.enabled ? (d.error || 'Not running.') : '');
   $('dhcp-table').hidden = !d.leases.length;
   $('dhcp-leases').replaceChildren(...d.leases.map(l => {
     const tr = el('tr');
@@ -678,7 +1026,7 @@ $('dhcp-form').addEventListener('submit', async e => {
   if ($('dhcp-on').checked) say('dhcp-ok', 'Looking for another DHCP server on the network…');
   try {
     await call('PUT', '/dhcp', { enabled: $('dhcp-on').checked, from: $('dhcp-from').value.trim(), to: $('dhcp-to').value.trim(), router: $('dhcp-router').value.trim(),
-      leaseHours: Number($('dhcp-hours').value), fixed: $('dhcp-fixed').value });
+      leaseHours: Number($('dhcp-hours').value), fixed: $('dhcp-fixed').value, secondDns: $('dhcp-second').value.trim() });
     say('dhcp-ok', 'Saved.');
   } catch (x) { say('dhcp-ok'); say('dhcp-error', x.message); }
   loadDhcp();
@@ -693,10 +1041,32 @@ $('restore-file').addEventListener('change', async () => {
   say('restore-error'); say('restore-ok');
   if (!file) return;
   let backup;
-  try { backup = JSON.parse(await file.text()); } catch { say('restore-error', `${file.name} isn't a Net Labs Home backup.`); return; }
-  if (!confirm(`Put the settings of ${file.name} in place of these? The lists, rules, records, upstream servers and device names here are replaced.`)) return;
+  try { backup = JSON.parse(await file.text()); } catch { say('restore-error', t('{0} isn\'t a Net Labs Home backup.', file.name)); return; }
+  if (!confirm(t('Put the settings of {0} in place of these? The lists, rules, records, upstream servers and device names here are replaced.', file.name))) return;
   try { await call('POST', '/restore', backup); say('restore-ok', 'Restored. Lists not on this server yet are being downloaded.'); }
   catch (x) { say('restore-error', x.message); }
 });
 
-start().catch(x => { document.body.textContent = 'Net Labs Home: ' + x.message; });
+$('import').addEventListener('click', () => $('import-file').click());
+$('import-file').addEventListener('change', async () => {
+  const file = $('import-file').files[0];
+  $('import-file').value = '';
+  say('restore-error'); say('restore-ok'); $('import-said').replaceChildren();
+  if (!file) return;
+  if (!confirm(t('Add the settings of {0} to the ones here?', file.name))) return;
+  try {
+    const r = await call('POST', '/import/adguard', { text: await file.text() });
+    $('import-said').replaceChildren(...r.said.map(line => el('li', line)));
+    say('restore-ok', 'Imported. Lists not on this server yet are being downloaded.');
+  } catch (x) { say('restore-error', x.message); }
+});
+
+// The language: the browser's, or the one picked here (kept in this browser), the page read again in it.
+$('language').replaceChildren(...Object.entries(LANGS).map(([code, name]) => { const o = document.createElement('option'); o.value = code; o.textContent = name; return o; }));
+$('language').value = lang;
+$('language').addEventListener('change', () => {
+  try { localStorage.setItem('lang', $('language').value); } catch { /* storage off: this time only */ }
+  location.reload();
+});
+
+langReady.then(() => { translatePage(document.body); return start(); }).catch(x => { document.body.textContent = 'Net Labs Home: ' + t(x.message); });

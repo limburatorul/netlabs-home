@@ -27,3 +27,30 @@ foreach ($arch in 'x64', 'arm64') {
     if ($LASTEXITCODE -ne 0) { throw "tar failed (linux-$arch)" }
     "{0}  {1:N1} MB" -f $tar, ((Get-Item $tar).Length / 1MB)
 }
+
+# macOS, Intel and Apple silicon: the server, and the launchd job install.sh puts in place
+foreach ($arch in 'x64', 'arm64') {
+    $out = "$dist\osx-$arch"
+    if (Test-Path $out) { Remove-Item $out -Recurse -Force }
+    dotnet publish $project -c Release -r "osx-$arch" --self-contained true -o $out -p:PublishSingleFile=true -p:DebugType=none --nologo -v quiet
+    if ($LASTEXITCODE -ne 0) { throw "publish failed (osx-$arch)" }
+    Copy-Item "$PSScriptRoot\macos\*" $out
+    $tar = "$dist\netlabs-home-$version-macos-$arch.tar.gz"
+    if (Test-Path $tar) { Remove-Item $tar }
+    & "$env:SystemRoot\System32\tar.exe" -czf $tar -C $out .
+    if ($LASTEXITCODE -ne 0) { throw "tar failed (osx-$arch)" }
+    "{0}  {1:N1} MB" -f $tar, ((Get-Item $tar).Length / 1MB)
+}
+
+# Windows: the server in an Inno Setup installer that runs it at every start of Windows
+$out = "$dist\win-x64"
+if (Test-Path $out) { Remove-Item $out -Recurse -Force }
+dotnet publish $project -c Release -r win-x64 --self-contained true -o $out -p:PublishSingleFile=true -p:DebugType=none --nologo -v quiet
+if ($LASTEXITCODE -ne 0) { throw 'publish failed (win-x64)' }
+$iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $iscc) { throw 'ISCC.exe not found - install Inno Setup 6' }
+& $iscc /Q "/DAppVersion=$version" "/DPublishDir=$out" "/DOutputDir=$dist" "$PSScriptRoot\windows\NetLabsHome.iss"
+if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }
+$setup = "$dist\netlabs-home-$version-windows-x64-setup.exe"
+"{0}  {1:N1} MB" -f $setup, ((Get-Item $setup).Length / 1MB)

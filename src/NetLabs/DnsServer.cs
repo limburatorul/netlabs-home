@@ -65,6 +65,22 @@ public sealed class DnsServer : IDisposable
     public volatile Func<byte[], string, ushort, int, IPAddress?, LocalAnswer?>? Local;
     /// <summary>The one server asked for a name, in place of the upstreams (Net Labs Home: the home's own names, asked of the router); null: the upstreams.</summary>
     public volatile Func<string, Upstream?>? Route;
+    /// <summary>Asked only when no upstream answers (Net Labs Home): the home keeps its internet while its usual servers are away.</summary>
+    public volatile Upstream[] Fallback = [];
+    /// <summary>Every upstream asked at once, the first answer taken (Net Labs Home): faster, and each server sees every name.</summary>
+    public volatile bool Race;
+    /// <summary>How a blocked name is answered: 0 with 0.0.0.0 and ::, 1 with "no such name", 2 with "refused".</summary>
+    public volatile int BlockMode;
+    /// <summary>
+    /// A look at an upstream's answer before it is given (Net Labs Home): the name asked, the answer, the device; what
+    /// blocks it, or null. Its rebinding check and its policies' say on the names an answer is an alias of.
+    /// </summary>
+    public volatile Func<string, byte[], IPAddress?, string?>? Inspect;
+    /// <summary>
+    /// The upstream servers of the device that asks, when it has its own (Net Labs Home's profiles); null: everyone's.
+    /// Such a device is asked for apart from the kept answers, which are what everyone's servers said.
+    /// </summary>
+    public volatile Func<IPAddress?, Upstream[]?>? UpstreamsFor;
     /// <summary>After every query answered (Net Labs Home's log on disk and counts per device). Called off the window's thread.</summary>
     public event Action<QueryEntry>? Answered;
 
@@ -211,20 +227,28 @@ public sealed class DnsServer : IDisposable
         }
         else if (by is null)
         {
-            answer = Cache?.Get(query, name, end, max);
+            var own = UpstreamsFor?.Invoke(client);
+            bool stale = false;
+            answer = own is null ? Cache?.Get(query, name, end, ushort.MaxValue, out stale) : null;
             cached = answer is not null;
-            if (answer is null && ((answer, asked) = await Forward(query, tcp, name)).Item1 is not null)
+            if (stale) _ = Renew(query, name, end, tcp);   // given as it is, asked again behind
+            if (answer is null && ((answer, asked) = await Forward(query, tcp, name, own)).Item1 is { } fresh && own is null) Cache?.Put(query, name, end, fresh);
+            // What the answer holds, kept or fresh: a name it is an alias of that the rules block (a tracker under the
+            // site's own name), or what the home's own look finds.
+            if (answer is not null && Inside(name, answer, client, unfiltered) is { } inside)
             {
-                Cache?.Put(query, name, end, answer);
-                // An encrypted upstream's answer can be bigger than this UDP client takes: it asks again over TCP.
-                if (answer.Length > max) answer = DnsPacket.Truncated(query, end);
+                by = inside; cached = false; asked = null;
+                Interlocked.Increment(ref Blocked);
+                answer = BlockedAnswer(query, end, type);
             }
+            // An encrypted upstream's answer can be bigger than this UDP client takes: it asks again over TCP.
+            else if (answer?.Length > max) answer = DnsPacket.Truncated(query, end);
             if (answer is null && ServFailWhenNoAnswer) answer = DnsPacket.Error(query, end, DnsPacket.ServFail);
         }
         else
         {
             Interlocked.Increment(ref Blocked);
-            answer = DnsPacket.Blocked(query, end, type);
+            answer = BlockedAnswer(query, end, type);
         }
         // Time to answer as the asking program sees it: next to nothing when blocked, the upstream's round trip otherwise.
         double ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
@@ -263,19 +287,81 @@ public sealed class DnsServer : IDisposable
         while (log.Count > LogSize) log.TryDequeue(out _);
     }
 
+    /// <summary>The answer for a blocked name, as <see cref="BlockMode"/> says.</summary>
+    public byte[] BlockedAnswer(ReadOnlySpan<byte> query, int questionEnd, ushort type) => BlockMode switch
+    {
+        1 => DnsPacket.Error(query, questionEnd, DnsPacket.NxDomain),
+        2 => DnsPacket.Error(query, questionEnd, DnsPacket.Refused),
+        _ => DnsPacket.Blocked(query, questionEnd, type),
+    };
+
+    /// <summary>What blocks an answer by what is in it: a name it is an alias of, for the rules; then the home's own look.</summary>
+    string? Inside(string name, byte[] answer, IPAddress? client, bool unfiltered)
+    {
+        if (!unfiltered)
+            foreach (string target in DnsPacket.AliasTargets(answer))
+                if (Rules.Blocker(target) is { } list) return list;
+        return Inspect?.Invoke(name, answer, client);
+    }
+
+    readonly ConcurrentDictionary<string, bool> renewing = new();
+
+    /// <summary>A kept answer past its time, asked again behind the one who got it, once per name at a time.</summary>
+    async Task Renew(byte[] query, string name, int end, bool tcp)
+    {
+        string key = name + "|" + BinaryPrimitives.ReadUInt16BigEndian(query.AsSpan(end - 4));
+        if (!renewing.TryAdd(key, true)) return;
+        try { if ((await Forward(query, tcp, name)).Answer is { } fresh) Cache?.Put(query, name, end, fresh); }
+        finally { renewing.TryRemove(key, out _); }
+    }
+
     /// <summary>
     /// The first upstream's answer that comes, or null when none does (the client then asks again or tries its next
-    /// server). With several, each gets 2.5 seconds; one alone gets 4.
+    /// server). In order, each given 2.5 seconds (one alone gets 4); or, with <see cref="Race"/>, all at once. When
+    /// none answers, the fallback servers, in order.
     /// </summary>
-    async Task<(byte[]? Answer, string? By)> Forward(byte[] query, bool tcp, string name)
+    async Task<(byte[]? Answer, string? By)> Forward(byte[] query, bool tcp, string name, Upstream[]? own = null)
     {
-        var list = Route?.Invoke(name) is { } one ? [one] : Upstreams;
-        foreach (var upstream in list.Length == 1 ? list : [.. list.OrderBy(u => u.Down)])   // stable: in order, the failed ones last
+        var routed = Route?.Invoke(name);
+        var list = routed is { } one ? [one] : own ?? Upstreams;
+        if (routed is null && Race && list.Length > 1)
+        {
+            if (await Fastest(list, query, tcp) is { Answer: not null } first) return first;
+        }
+        else foreach (var upstream in list.Length == 1 ? list : [.. list.OrderBy(u => u.Down)])   // stable: in order, the failed ones last
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
             timeout.CancelAfter(list.Length == 1 ? 4000 : 2500);
             if (await upstream.Ask(query, tcp, timeout.Token) is { } answer) return (answer, upstream.Text);
             if (stop.IsCancellationRequested) break;
+        }
+        if (routed is null)
+            foreach (var upstream in Fallback)
+            {
+                if (stop.IsCancellationRequested) break;
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+                timeout.CancelAfter(3000);
+                if (await upstream.Ask(query, tcp, timeout.Token) is { } answer) return (answer, upstream.Text);
+            }
+        return (null, null);
+    }
+
+    /// <summary>
+    /// Every upstream asked at once; the first answer wins. The others are left to finish on their own (cut short, they
+    /// would count as not answering), within the same 4 seconds.
+    /// </summary>
+    async Task<(byte[]? Answer, string? By)> Fastest(Upstream[] list, byte[] query, bool tcp)
+    {
+        var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        timeout.CancelAfter(4000);
+        var asking = list.Select(async u => (Answer: await u.Ask(query, tcp, timeout.Token), By: (string?)u.Text)).ToList();
+        _ = Task.WhenAll(asking).ContinueWith(_ => timeout.Dispose(), TaskScheduler.Default);
+        var left = new List<Task<(byte[]? Answer, string? By)>>(asking);
+        while (left.Count > 0)
+        {
+            var done = await Task.WhenAny(left);
+            left.Remove(done);
+            if ((await done).Answer is not null) return await done;
         }
         return (null, null);
     }
