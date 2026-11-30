@@ -4,8 +4,8 @@
 #   curl -fsSL https://protagonistlabs.app/netlabs-home/install.sh | sudo sh
 #
 # It adds Net Labs Home's signed package repository to this system's package manager (apt on Debian, Ubuntu and Mint;
-# dnf on Fedora; pacman on Arch and CachyOS), installs the package, and starts the service. Updates then come with the
-# system's own updates (apt upgrade, dnf upgrade, pacman -Syu). If another DNS server (dnsmasq, bind9, Unbound...)
+# dnf on Fedora; pacman on Arch and CachyOS), installs the package, and starts the service. Updates come by themselves
+# once a day on apt and dnf (netlabs-home-update.timer, only this package), and with pacman -Syu on Arch. If another DNS server (dnsmasq, bind9, Unbound...)
 # holds port 53 on this server's addresses, it names it and stops it only if you say yes. systemd-resolved's stub
 # (127.0.0.53 and .54) is turned off, as AdGuard Home and Pi-hole ask, and this server's own names go through Net Labs
 # Home; removing the package puts both back. The firewall it doesn't touch: it says what to open if one is on.
@@ -119,6 +119,10 @@ arch)
 esac
 
 systemctl enable --now netlabs-home >/dev/null 2>&1 || fail "installed, but the service didn't start: journalctl -u netlabs-home"
+# Its own update once a day (deb and rpm), offered once: turned off later, a reinstall leaves it off.
+if [ "$FAMILY" != arch ] && [ ! -e /var/lib/netlabs-home-update ] && systemctl cat netlabs-home-update.timer >/dev/null 2>&1; then
+    systemctl enable --now netlabs-home-update.timer >/dev/null 2>&1 && touch /var/lib/netlabs-home-update
+fi
 
 # Where to open it, and whether it waits for its password (a first install) or has one (an install over an earlier one).
 STATE=""
@@ -158,6 +162,11 @@ case "$STATE" in
     *) say "  Open it now and set its password: until then, anyone on your network can." ;;
 esac
 say "  Repository:  $LIST"
+if systemctl is-enabled --quiet netlabs-home-update.timer 2>/dev/null; then
+    say "  Updates:     by itself, once a day (to stop: sudo systemctl disable --now netlabs-home-update.timer)"
+else
+    say "  Updates:     with the system's own ($([ "$FAMILY" = arch ] && echo 'pacman -Syu' || echo 'apt upgrade / dnf upgrade'))"
+fi
 if command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
     say ""
     say "firewalld is on. To let the other devices reach it:"

@@ -28,6 +28,46 @@ lay_out() {
     find "$1/opt/netlabs-home" -type f ! -name netlabs-home -exec chmod 644 {} +
     mv "$1/opt/netlabs-home/netlabs-home.service" "$1/usr/lib/systemd/system/netlabs-home.service"
     ln -s /opt/netlabs-home/netlabs-home "$1/usr/bin/netlabs-home"
+    # Its own update, once a day (deb and rpm; on Arch a partial pacman -Sy isn't safe, so it comes with pacman -Syu):
+    # only this package, only from its own signed repository, whatever the rest of the system's updates are set to.
+    install -d "$1/usr/lib/netlabs-home"
+    cat > "$1/usr/lib/netlabs-home/update" <<'UPDATE'
+#!/bin/sh
+# Net Labs Home's update, run by netlabs-home-update.timer once a day: the newest netlabs-home from its own repository,
+# nothing else. Turn it off with: sudo systemctl disable --now netlabs-home-update.timer
+set -eu
+if command -v apt-get >/dev/null && [ -f /etc/apt/sources.list.d/netlabs-home.sources ]; then
+    apt-get update -qq -o Dir::Etc::SourceList=/etc/apt/sources.list.d/netlabs-home.sources -o Dir::Etc::SourceParts=- -o APT::Get::List-Cleanup=0
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --only-upgrade netlabs-home
+elif command -v dnf >/dev/null && [ -f /etc/yum.repos.d/netlabs-home.repo ]; then
+    dnf upgrade -y -q --refresh --disablerepo='*' --enablerepo=netlabs-home netlabs-home
+else
+    echo "Net Labs Home: no repository of its own on this system (installed by hand?); nothing to update from"
+fi
+UPDATE
+    chmod 755 "$1/usr/lib/netlabs-home/update"
+    cat > "$1/usr/lib/systemd/system/netlabs-home-update.service" <<'UNIT'
+[Unit]
+Description=Net Labs Home: update to its newest version
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/netlabs-home/update
+UNIT
+    cat > "$1/usr/lib/systemd/system/netlabs-home-update.timer" <<'UNIT'
+[Unit]
+Description=Net Labs Home: look for a newer version once a day
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=4h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
 }
 
 for TAR in dist/netlabs-home-$V-linux-x64.tar.gz dist/netlabs-home-$V-linux-arm64.tar.gz; do
@@ -60,13 +100,18 @@ if [ "$1" = configure ]; then
         if systemctl is-enabled --quiet netlabs-home.service 2>/dev/null; then systemctl restart netlabs-home.service >/dev/null 2>&1 || true
         else systemctl try-restart netlabs-home.service >/dev/null 2>&1 || true; fi
     else echo "Net Labs Home is installed. Start it with: sudo systemctl enable --now netlabs-home"; fi
+    # The daily update (/usr/lib/netlabs-home/update) is turned on by itself once, where Net Labs Home runs: install.sh
+    # does it for a new install. Turned off afterwards, it stays off: the marker says it was offered.
+    if [ ! -e /var/lib/netlabs-home-update ] && systemctl is-enabled --quiet netlabs-home.service 2>/dev/null; then
+        systemctl enable --now netlabs-home-update.timer >/dev/null 2>&1 && touch /var/lib/netlabs-home-update || true
+    fi
 fi
 EOF
         cat > "$R/DEBIAN/prerm" <<'EOF'
 #!/bin/sh
 set -e
 if [ "$1" = remove ]; then
-    systemctl disable --now netlabs-home.service >/dev/null 2>&1 || true
+    systemctl disable --now netlabs-home.service netlabs-home-update.timer >/dev/null 2>&1 || true
     if [ -e /etc/systemd/resolved.conf.d/netlabs-home.conf ]; then   # what install.sh changed in systemd-resolved, put back
         rm -f /etc/systemd/resolved.conf.d/netlabs-home.conf
         if [ -e /etc/resolv.conf.netlabs-home ] || [ -L /etc/resolv.conf.netlabs-home ]; then rm -f /etc/resolv.conf; mv /etc/resolv.conf.netlabs-home /etc/resolv.conf; fi
@@ -78,7 +123,7 @@ EOF
 #!/bin/sh
 set -e
 systemctl daemon-reload >/dev/null 2>&1 || true
-if [ "$1" = purge ]; then rm -rf /var/lib/private/netlabs-home /var/lib/netlabs-home; fi
+if [ "$1" = purge ]; then rm -rf /var/lib/private/netlabs-home /var/lib/netlabs-home /var/lib/netlabs-home-update; fi
 EOF
         chmod 755 "$R/DEBIAN/postinst" "$R/DEBIAN/prerm" "$R/DEBIAN/postrm"
         dpkg-deb --root-owner-group -Zxz --build "$R" "dist/netlabs-home_${V}_$DEB.deb" >/dev/null && echo "dist/netlabs-home_${V}_$DEB.deb"
@@ -107,10 +152,16 @@ cp -a $R/. %{buildroot}/
 %post
 systemctl daemon-reload >/dev/null 2>&1 || :
 if [ \$1 -eq 1 ]; then echo "Net Labs Home is installed. Start it with: sudo systemctl enable --now netlabs-home"; fi
+    # The daily update (/usr/lib/netlabs-home/update) is turned on by itself once, where Net Labs Home runs: install.sh
+    # does it for a new install. Turned off afterwards, it stays off: the marker says it was offered.
+    if [ ! -e /var/lib/netlabs-home-update ] && systemctl is-enabled --quiet netlabs-home.service 2>/dev/null; then
+        systemctl enable --now netlabs-home-update.timer >/dev/null 2>&1 && touch /var/lib/netlabs-home-update || true
+    fi
 
 %preun
 if [ \$1 -eq 0 ]; then
-    systemctl disable --now netlabs-home.service >/dev/null 2>&1 || :
+    systemctl disable --now netlabs-home.service netlabs-home-update.timer >/dev/null 2>&1 || :
+    rm -f /var/lib/netlabs-home-update
     if [ -e /etc/systemd/resolved.conf.d/netlabs-home.conf ]; then   # what install.sh changed in systemd-resolved, put back
         rm -f /etc/systemd/resolved.conf.d/netlabs-home.conf
         if [ -e /etc/resolv.conf.netlabs-home ] || [ -L /etc/resolv.conf.netlabs-home ]; then rm -f /etc/resolv.conf; mv /etc/resolv.conf.netlabs-home /etc/resolv.conf; fi
@@ -129,6 +180,9 @@ fi
 /opt/netlabs-home
 /usr/bin/netlabs-home
 /usr/lib/systemd/system/netlabs-home.service
+/usr/lib/systemd/system/netlabs-home-update.service
+/usr/lib/systemd/system/netlabs-home-update.timer
+/usr/lib/netlabs-home
 EOF
         rpmbuild -bb --quiet --target "$RPM" --define "_topdir $WORK/rpmbuild" "$WORK/netlabs-home-$RPM.spec"
         cp "$WORK"/rpmbuild/RPMS/$RPM/netlabs-home-$V-1.$RPM.rpm dist/ && echo "dist/netlabs-home-$V-1.$RPM.rpm"
