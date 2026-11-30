@@ -314,6 +314,7 @@ async function loadLists() {
   const have = new Set(r.lists.map(l => l.source));
   $('ready-list').replaceChildren(option('', 'A ready-made list…'), ...ready.filter(l => !have.has(l.source)).map(l => option(l.source, l.name)));
   if (document.activeElement !== $('rules')) $('rules').value = r.customRules;
+  showHidden(r.customRules);
   const rec = await call('GET', '/records');
   if (document.activeElement !== $('records')) $('records').value = rec.text;
   const devices = await call('GET', '/clients');
@@ -356,6 +357,42 @@ $('update-all').addEventListener('click', async () => {
   say('lists-state', 'Downloading the filter lists…');
   try { await call('POST', '/lists/update'); say('lists-state', 'Updated.'); loadLists(); } catch (x) { say('lists-state', x.message); }
 });
+
+// The browsers' rules (host##selector, and #@#, #?#, #$#) among the custom rules, by site, each with Remove. DNS skips them;
+// Net Labs' extension reads them from here and hides those parts of pages.
+const COSMETIC = /^([^#\s]*)(##|#@#|#\?#|#\$#)(.+)$/;
+function showHidden(text) {
+  const bySite = new Map();
+  for (const line of text.split(/\r?\n/).map(l => l.trim())) {
+    const m = COSMETIC.exec(line);
+    if (!m) continue;
+    const site = m[1] || t('Every site');
+    if (!bySite.has(site)) bySite.set(site, []);
+    bySite.get(site).push({ line, selector: m[3], kind: m[2] });
+  }
+  $('hidden-empty').hidden = bySite.size > 0;
+  $('hidden-sites').replaceChildren(...[...bySite].sort((a, b) => a[0].localeCompare(b[0])).map(([site, rules]) => {
+    const box = el('div', null, 'hidden-site');
+    const list = el('ul');
+    for (const r of rules) {
+      const li = el('li');
+      const code = el('code', r.kind === '##' ? r.selector : r.kind + r.selector);
+      const rm = el('button', 'Remove', 'link');
+      rm.setAttribute('aria-label', t('Stop hiding {0} on {1}', r.selector, site));
+      rm.addEventListener('click', async () => {
+        try {
+          const now = (await call('GET', '/lists')).customRules;
+          await call('PUT', '/rules', { text: now.split(/\r?\n/).filter(l => l.trim() !== r.line).join('\n') });
+        } catch (x) { say('rules-error', x.message); }
+        loadLists();
+      });
+      li.append(code, rm);
+      list.append(li);
+    }
+    box.append(el('h4', site), list);
+    return box;
+  }));
+}
 
 $('rules-form').addEventListener('submit', async e => {
   e.preventDefault(); say('rules-error'); say('rules-ok');

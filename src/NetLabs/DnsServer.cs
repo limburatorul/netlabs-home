@@ -21,7 +21,7 @@ public sealed record QueryEntry(DateTime Time, string Name, string Type, string?
 {
     public bool IsBlocked => BlockedBy is not null;
     public string Status => BlockedBy is not null ? $"Blocked · {BlockedBy}" : NoAnswer ? "No answer from upstream"
-        : Local ? "Allowed · local record" : Cached ? "Allowed · from the cache" : "Allowed";
+        : Local ? "Allowed · local record" : Cached ? "Allowed · from the cache" : Note is not null ? $"Allowed · {Note}" : "Allowed";
     public string MsText => $"{Ms:0} ms";
     public override string ToString() => Name;   // what a screen reader says for the row
 }

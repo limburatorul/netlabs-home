@@ -675,5 +675,10 @@
  "Paused": "已暫停",
  "Not answering": "無回應",
  "{0} h {1} min": "{0} 小時 {1} 分鐘",
- "{0} min": "{0} 分鐘"
+ "{0} min": "{0} 分鐘",
+ "Hidden in your browsers": "在瀏覽器中隱藏",
+ "None yet.": "還沒有。",
+ "Every site": "所有網站",
+ "Stop hiding {0} on {1}": "不再在 {1} 上隱藏 {0}",
+ "Parts of pages hidden with Net Labs' browser extension, by right-clicking them and choosing Block element. They are kept here, among the custom rules, so every browser with the extension hides them too. They don't change what DNS blocks.": "使用 Net Labs 瀏覽器擴充功能隱藏的頁面部分（按右鍵後選擇 Block element）。它們保存在這裡的自訂規則中，因此每個安裝了擴充功能的瀏覽器也會隱藏它們。它們不會改變 DNS 封鎖的內容。"
 }

@@ -675,5 +675,10 @@
  "Paused": "Приостановлено",
  "Not answering": "Не отвечает",
  "{0} h {1} min": "{0} ч {1} мин",
- "{0} min": "{0} мин"
+ "{0} min": "{0} мин",
+ "Hidden in your browsers": "Скрыто в браузерах",
+ "None yet.": "Пока ничего.",
+ "Every site": "Все сайты",
+ "Stop hiding {0} on {1}": "Больше не скрывать {0} на {1}",
+ "Parts of pages hidden with Net Labs' browser extension, by right-clicking them and choosing Block element. They are kept here, among the custom rules, so every browser with the extension hides them too. They don't change what DNS blocks.": "Части страниц, скрытые расширением Net Labs для браузера: правый щелчок и «Block element». Они хранятся здесь, среди собственных правил, поэтому каждый браузер с расширением тоже их скрывает. На то, что блокирует DNS, они не влияют."
 }

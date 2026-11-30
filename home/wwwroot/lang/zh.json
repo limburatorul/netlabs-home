@@ -675,5 +675,10 @@
  "Paused": "已暂停",
  "Not answering": "无响应",
  "{0} h {1} min": "{0} 小时 {1} 分钟",
- "{0} min": "{0} 分钟"
+ "{0} min": "{0} 分钟",
+ "Hidden in your browsers": "在浏览器中隐藏",
+ "None yet.": "还没有。",
+ "Every site": "所有网站",
+ "Stop hiding {0} on {1}": "不再在 {1} 上隐藏 {0}",
+ "Parts of pages hidden with Net Labs' browser extension, by right-clicking them and choosing Block element. They are kept here, among the custom rules, so every browser with the extension hides them too. They don't change what DNS blocks.": "使用 Net Labs 浏览器扩展隐藏的页面部分（右键单击后选择 Block element）。它们保存在这里的自定义规则中，因此每个安装了扩展的浏览器也会隐藏它们。它们不会改变 DNS 拦截的内容。"
 }

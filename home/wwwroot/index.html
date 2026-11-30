@@ -168,6 +168,12 @@
       </div>
 
       <div id="panel-rules" role="tabpanel" aria-labelledby="tab-rules" hidden>
+        <div class="card" id="hidden-card">
+          <h3>Hidden in your browsers</h3>
+          <p class="muted">Parts of pages hidden with Net Labs' browser extension, by right-clicking them and choosing Block element. They are kept here, among the custom rules, so every browser with the extension hides them too. They don't change what DNS blocks.</p>
+          <div id="hidden-sites" class="hidden-sites"></div>
+          <p class="muted" id="hidden-empty">None yet.</p>
+        </div>
         <form class="card" id="rules-form">
           <h3>Custom rules</h3>
           <label><span class="muted">One rule on a line, in AdGuard's or a hosts file's syntax. They decide before any list, for every device.</span>

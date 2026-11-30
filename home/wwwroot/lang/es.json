@@ -675,5 +675,10 @@
  "Paused": "En pausa",
  "Not answering": "No responde",
  "{0} h {1} min": "{0} h {1} min",
- "{0} min": "{0} min"
+ "{0} min": "{0} min",
+ "Hidden in your browsers": "Ocultos en tus navegadores",
+ "None yet.": "Todavía ninguno.",
+ "Every site": "Todos los sitios",
+ "Stop hiding {0} on {1}": "Dejar de ocultar {0} en {1}",
+ "Parts of pages hidden with Net Labs' browser extension, by right-clicking them and choosing Block element. They are kept here, among the custom rules, so every browser with the extension hides them too. They don't change what DNS blocks.": "Partes de páginas ocultas con la extensión de Net Labs para navegadores, con clic derecho y «Block element». Se guardan aquí, entre las reglas propias, para que todos los navegadores con la extensión también las oculten. No cambian lo que bloquea el DNS."
 }

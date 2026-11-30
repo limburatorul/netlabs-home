@@ -675,5 +675,10 @@
  "Paused": "Duraklatıldı",
  "Not answering": "Yanıt vermiyor",
  "{0} h {1} min": "{0} sa {1} dk",
- "{0} min": "{0} dk"
+ "{0} min": "{0} dk",
+ "Hidden in your browsers": "Tarayıcılarınızda gizlenenler",
+ "None yet.": "Henüz yok.",
+ "Every site": "Her site",
+ "Stop hiding {0} on {1}": "{1} üzerinde {0} gizlemeyi bırak",
+ "Parts of pages hidden with Net Labs' browser extension, by right-clicking them and choosing Block element. They are kept here, among the custom rules, so every browser with the extension hides them too. They don't change what DNS blocks.": "Net Labs tarayıcı uzantısıyla, sağ tıklayıp Block element seçilerek gizlenen sayfa parçaları. Burada, özel kuralların arasında saklanırlar; böylece uzantının olduğu her tarayıcı onları da gizler. DNS’in engellediklerini değiştirmezler."
 }

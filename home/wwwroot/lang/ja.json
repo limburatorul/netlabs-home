@@ -675,5 +675,10 @@
  "Paused": "一時停止中",
  "Not answering": "応答なし",
  "{0} h {1} min": "{0} 時間 {1} 分",
- "{0} min": "{0} 分"
+ "{0} min": "{0} 分",
+ "Hidden in your browsers": "ブラウザーで非表示",
+ "None yet.": "まだありません。",
+ "Every site": "すべてのサイト",
+ "Stop hiding {0} on {1}": "{1} で {0} を非表示にしない",
+ "Parts of pages hidden with Net Labs' browser extension, by right-clicking them and choosing Block element. They are kept here, among the custom rules, so every browser with the extension hides them too. They don't change what DNS blocks.": "Net Labs のブラウザー拡張機能で非表示にしたページの部分です (右クリックして Block element を選択)。カスタムルールの中にここで保存されるため、拡張機能を入れたすべてのブラウザーでも非表示になります。DNS がブロックする内容は変わりません。"
 }
