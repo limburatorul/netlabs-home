@@ -95,7 +95,10 @@ function bars(id, items, total, unit) {
     li.style.setProperty('--f', String(i.count / max));
     const value = el('span', unit ? `${i.count} ${unit}` : num(i.count));
     if (total) value.append(el('small', `${(100 * i.count / total).toFixed(i.count / total < 0.1 ? 1 : 0)}%`));
-    li.append(el('span', i.name), value);
+    // a name that leads somewhere (a device: its queries in the log) is a button, so the keyboard reaches it too
+    let name = el('span', i.name);
+    if (i.pick) { name = el('button', null, 'link pick'); name.textContent = i.name; name.addEventListener('click', i.pick); }
+    li.append(name, value);
     if (i.title) li.title = i.title;
     return li;
   }));
@@ -148,6 +151,7 @@ async function loadDashboard() {
   $('requests').replaceChildren(...wanted.map(r => {
     const li = el('li');
     const text = el('span'); text.append(el('b', t('{0} asks for {1}', r.device || r.address, r.name)), el('small', `${r.reason} · ${when(r.time)}`));
+    if (r.note) { const note = el('small'); note.textContent = `“${r.note}”`; text.append(note); }   // the device's own words, as they are
     const yes = el('button', r.opens === 'lift' ? 'Yes, for 30 minutes' : 'Yes, allow it', 'primary');
     yes.setAttribute('aria-label', t('{0}: {1} for {2}', yes.textContent, r.name, r.device || r.address));
     yes.addEventListener('click', async () => { try { await call('POST', `/requests/${r.id}/approve`); } catch (x) { say('dns-state', x.message); } loadDashboard(); });
@@ -190,7 +194,7 @@ async function loadDashboard() {
   say('g-safe', num(d.safeSearch));
   say('g-cached', d.queries ? `${num(d.cached)} · ${(100 * d.cached / d.queries).toFixed(0)}%` : '0');
   say('g-ms', t('{0} ms', d.averageMs));
-  bars('top-devices', d.devices.map(x => ({ name: x.name ? `${x.name} (${x.address})` : x.address, count: x.count, title: t('{0} blocked', num(x.blocked)) })), d.queries);
+  bars('top-devices', d.devices.map(x => ({ name: x.name ? `${x.name} (${x.address})` : x.address, count: x.count, title: t('{0} blocked', num(x.blocked)), pick: () => showDevice(x.address, x.name) })), d.queries);
   bars('top-queried', d.topQueried, d.queries);
   bars('top-blocked', d.topBlocked, d.blocked);
   bars('by-list', d.byList, d.blocked);
@@ -330,6 +334,7 @@ async function loadLists() {
   const s = await call('GET', '/status');
   if (document.activeElement !== $('upstream-servers')) $('upstream-servers').value = s.dns.upstreams.map(u => u.address).join('\n');
   say('upstream-state', s.dns.upstreams.some(u => u.address === 'recursive') ? s.dns.recursiveProblem || '' : '');
+  say('opt-block-state', s.dns.page || '');
 }
 
 $('add-form').addEventListener('submit', async e => {
@@ -642,6 +647,11 @@ $('own-form').addEventListener('submit', async e => {
 // ---------------- Query log ----------------
 
 let logClient = '', logClientName = '';
+// One device's queries in the log: from the Dashboard's Top devices, the Clients page, or a row of the log itself.
+function showDevice(address, name) {
+  logClient = address; logClientName = name || '';
+  if (location.hash === '#log') loadLog(); else location.hash = '#log';
+}
 async function loadLog() {
   const q = new URLSearchParams({ limit: '300' });
   if ($('log-search').value.trim()) q.set('search', $('log-search').value.trim());
@@ -663,8 +673,14 @@ async function loadLog() {
     act.setAttribute('aria-label', `${r.blockedBy ? 'Allow' : 'Block'} ${r.name}`);
     act.addEventListener('click', () => addRule(r.blockedBy ? `@@||${r.name}^` : `||${r.name}^`));
     const tdAct = el('td'); tdAct.append(act);
-    const device = el('td', r.device || r.client || '', 'name');
-    if (r.device) device.title = r.client;
+    const device = el('td', null, 'name');
+    if (r.client) {
+      const who = el('button', null, 'link pick');
+      who.textContent = r.device || r.client;
+      who.title = t('Only the queries of {0}', r.client);
+      who.addEventListener('click', () => showDevice(r.client, r.device));
+      device.append(who);
+    }
     const today = new Date(r.time).toDateString() === new Date().toDateString();
     tr.append(el('td', today ? new Date(r.time).toLocaleTimeString(document.documentElement.lang) : new Date(r.time).toLocaleString(document.documentElement.lang)), device, el('td', r.name, 'name'),
       el('td', r.type), el('td', status), el('td', r.ms, 'num'), tdAct);
@@ -706,7 +722,7 @@ async function loadClients() {
     const label = c.name || c.address;
     const pick = el('button', label, 'link-like');
     pick.setAttribute('aria-label', t('Show the queries of {0}', label));
-    pick.addEventListener('click', () => { logClient = c.address; logClientName = c.name || ''; location.hash = '#log'; });
+    pick.addEventListener('click', () => showDevice(c.address, c.name));
     const td = el('td', null, 'name'); td.append(pick);
     const rename = el('button', 'Name');
     rename.setAttribute('aria-label', t('Name {0}', label));

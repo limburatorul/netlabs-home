@@ -19,7 +19,8 @@ document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang === 'zh-Hant' ? '
 
 let words = {};
 const langReady = lang === 'en' ? Promise.resolve()
-  : fetch(`/lang/${lang}.json`).then(r => r.ok ? r.json() : {}).then(w => { words = w; }).catch(() => { /* English, then */ });
+  // beside this script: /lang/ for the interface, /.netlabs-home/lang/ for the page for blocked names
+  : fetch(new URL(`lang/${lang}.json`, document.currentScript.src)).then(r => r.ok ? r.json() : {}).then(w => { words = w; }).catch(() => { /* English, then */ });
 
 /** A text in the page's language; {0}, {1}… are the values after it. */
 function t(text, ...values) {

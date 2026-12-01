@@ -680,5 +680,21 @@
  "None yet.": "Noch keine.",
  "Every site": "Jede Website",
  "Stop hiding {0} on {1}": "{0} auf {1} nicht mehr ausblenden",
- "Parts of pages hidden with Net Labs' browser extension, by right-clicking them and choosing Block element. They are kept here, among the custom rules, so every browser with the extension hides them too. They don't change what DNS blocks.": "Teile von Seiten, die mit der Browsererweiterung von Net Labs ausgeblendet wurden: per Rechtsklick und „Block element“. Sie werden hier bei den eigenen Regeln gespeichert, damit jeder Browser mit der Erweiterung sie ebenfalls ausblendet. Was DNS blockiert, ändern sie nicht."
+ "Parts of pages hidden with Net Labs' browser extension, by right-clicking them and choosing Block element. They are kept here, among the custom rules, so every browser with the extension hides them too. They don't change what DNS blocks.": "Teile von Seiten, die mit der Browsererweiterung von Net Labs ausgeblendet wurden: per Rechtsklick und „Block element“. Sie werden hier bei den eigenen Regeln gespeichert, damit jeder Browser mit der Erweiterung sie ebenfalls ausblendet. Was DNS blockiert, ändern sie nicht.",
+ "{0} is blocked by Net Labs Home": "{0} wird von Net Labs Home blockiert",
+ "A note for whoever runs the filter (optional)": "Eine Notiz für die Person, die den Filter verwaltet (optional)",
+ "Ask to unblock": "Freigabe anfragen",
+ "Asked. You'll be able to open it once it's allowed.": "Angefragt. Sobald es zugelassen ist, lässt es sich öffnen.",
+ "Blocked · Net Labs Home": "Blockiert · Net Labs Home",
+ "Blocked names are answered with this server's address, and its page answers there.": "Blockierte Namen werden mit der Adresse dieses Servers beantwortet, und dort antwortet seine Seite.",
+ "Everything blocked for this device lately": "Alles, was für dieses Gerät zuletzt blockiert wurde",
+ "In Docker, blocked names are answered with 0.0.0.0 until NETLABS_HOME_ADDRESS gives this server's address on the home network.": "In Docker werden blockierte Namen mit 0.0.0.0 beantwortet, bis NETLABS_HOME_ADDRESS die Adresse dieses Servers im Heimnetz angibt.",
+ "Port 443 couldn't be opened (another program holds it): the page answers over http only.": "Port 443 konnte nicht geöffnet werden (ein anderes Programm belegt ihn): Die Seite antwortet nur über http.",
+ "Port 80 couldn't be opened (another program holds it): blocked names get this server's address, but no page answers there.": "Port 80 konnte nicht geöffnet werden (ein anderes Programm belegt ihn): Blockierte Namen erhalten die Adresse dieses Servers, aber dort antwortet keine Seite.",
+ "This device": "Dieses Gerät",
+ "Try again": "Erneut versuchen",
+ "Why": "Grund",
+ "With this server's page, a browser opening a blocked site gets a page from Net Labs Home in its place: why it is blocked, and a button to ask for it. Over https the browser warns first that the certificate isn't to be trusted (it is made here, for that name only); past the warning, the page. Sites that always want https (HSTS, like google.com) show the warning with no way past it. Ports 80 and 443 of this server are used for it; in Docker, publish them and set NETLABS_HOME_ADDRESS.": "Mit der Seite dieses Servers erhält ein Browser, der eine blockierte Website öffnet, stattdessen eine Seite von Net Labs Home: warum sie blockiert ist, und eine Schaltfläche, um sie anzufragen. Bei https warnt der Browser zuerst, dass dem Zertifikat nicht vertraut werden kann (es wird hier erstellt, nur für diesen Namen); nach der Warnung folgt die Seite. Websites, die immer https verlangen (HSTS, wie google.com), zeigen die Warnung ohne Möglichkeit, weiterzugehen. Dafür werden die Ports 80 und 443 dieses Servers verwendet; in Docker diese veröffentlichen und NETLABS_HOME_ADDRESS setzen.",
+ "with this server's page, which says why": "mit der Seite dieses Servers, die den Grund nennt",
+ "Only the queries of {0}": "Nur die Anfragen von {0}"
 }

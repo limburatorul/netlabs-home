@@ -23,10 +23,17 @@ namespace NetLabs;
 public sealed class Rules
 {
     // name → the list that holds the rule, so the query log can say who blocked it
-    readonly Dictionary<string, string> blockExact = new(), blockTree = new(), allowExact = new(), allowTree = new();
+    readonly NameSet blockExact = new(), blockTree = new(), allowExact = new(), allowTree = new();
     // the same four for rules marked $important, which decide before the plain ones
-    readonly Dictionary<string, string> blockExactNow = new(), blockTreeNow = new(), allowExactNow = new(), allowTreeNow = new();
-    readonly List<(Regex Re, string List, bool Allow, bool Important)> patterns = [];
+    readonly NameSet blockExactNow = new(), blockTreeNow = new(), allowExactNow = new(), allowTreeNow = new();
+    // the lists' names, each kept once; a NameSet says which by its place here
+    readonly List<string> lists = [];
+    readonly Dictionary<string, ushort> listIndex = [];
+    // patterns by kind (block, allow; each plain and $important), each with the longest run of plain text it needs:
+    // a name without that text can't match, and is passed by without running the regex (a list's few hundred
+    // wildcards cost every lookup tens of microseconds otherwise)
+    readonly List<(Regex Re, string Needle, string List)>[] patterns = [[], [], [], []];
+    static int Kind(bool allow, bool important) => (allow ? 1 : 0) + (important ? 2 : 0);
     static readonly TimeSpan RegexBudget = TimeSpan.FromMilliseconds(20);
 
     public int Count { get; private set; }
@@ -40,7 +47,15 @@ public sealed class Rules
     public (int Rules, int New) Add(string text, string list)
     {
         int before = Count, seenBefore = seen;
-        foreach (string raw in text.Split('\n')) AddLine(raw.Trim(), list);
+        // line by line, not one array of every line: a list of a million lines would hold them all at once
+        for (int at = 0; at < text.Length;)
+        {
+            int end = text.IndexOf('\n', at);
+            if (end < 0) end = text.Length;
+            AddLine(text.Substring(at, end - at).Trim(), list);
+            at = end + 1;
+        }
+        foreach (var set in new[] { blockExact, blockTree, allowExact, allowTree, blockExactNow, blockTreeNow, allowExactNow, allowTreeNow }) set.Trim();
         return (seen - seenBefore, Count - before);
     }
 
@@ -59,7 +74,7 @@ public sealed class Rules
         if (line.Length > 2 && line[0] == '/' && line.LastIndexOf('/') is var end and > 0)
         {
             if (end != line.Length - 1) { Skipped++; return; }   // a regex with modifiers
-            try { patterns.Add((new Regex(line[1..end], RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexBudget), list, allow, important)); Count++; seen++; }
+            try { patterns[Kind(allow, important)].Add((new Regex(line[1..end], RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexBudget), "", list)); Count++; seen++; }
             catch (ArgumentException) { Skipped++; }
             return;
         }
@@ -93,20 +108,28 @@ public sealed class Rules
 
         // A pattern: * is anything; || starts at a label, | at the name's start; ^ or | at the end ends the name.
         string re = (tree ? @"(?:^|\.)" : anchored ? "^" : "") + Regex.Escape(body).Replace(@"\*", ".*") + (endsAtName ? "$" : "");
-        patterns.Add((new Regex(re, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexBudget), list, allow, important));
+        // the longest run between the wildcards: every name the pattern matches holds it
+        string needle = body.ToLowerInvariant().Split('*').OrderByDescending(p => p.Length).First();
+        patterns[Kind(allow, important)].Add((new Regex(re, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexBudget), needle, list));
         Count++;
         seen++;
     }
 
-    Dictionary<string, string> Set(bool allow, bool tree, bool important) =>
+    NameSet Set(bool allow, bool tree, bool important) =>
         important ? (tree ? (allow ? allowTreeNow : blockTreeNow) : (allow ? allowExactNow : blockExactNow))
                   : (tree ? (allow ? allowTree : blockTree) : (allow ? allowExact : blockExact));
 
-    void Put(Dictionary<string, string> set, string host, string list)
+    void Put(NameSet set, string host, string list)
     {
+        if (!listIndex.TryGetValue(list, out ushort index))
+        {
+            index = (ushort)lists.Count;
+            lists.Add(list);
+            listIndex[list] = index;
+        }
         string key = host.ToLowerInvariant();
-        if (set.TryAdd(key, list)) { Count++; seen++; }
-        else if (set[key] != list) seen++;   // an earlier list's rule this one has too; a repeat within one list counts once
+        if (set.TryAdd(key, index)) { Count++; seen++; }
+        else if (set.TryGet(key.AsSpan(), out ushort had) && had != index) seen++;   // an earlier list's rule this one has too; a repeat within one list counts once
     }
 
     static bool IsDomain(string s) =>
@@ -142,27 +165,132 @@ public sealed class Rules
     public (string? By, bool CanAllow) Why(string name, string? lastBlockedBy) =>
         Blocker(name) is { } list ? (list, true) : Allows(name) ? (null, false) : (lastBlockedBy, false);
 
-    static string? Find(string name, Dictionary<string, string> exact, Dictionary<string, string> tree)
+    string? Find(string name, NameSet exact, NameSet tree)
     {
-        if (exact.TryGetValue(name, out var list)) return list;
-        for (string s = name; ; )
+        if (exact.TryGet(name.AsSpan(), out ushort list)) return lists[list];
+        // the name, then each name it is under (a.b.example.com, b.example.com, example.com, com): no copies made
+        for (var s = name.AsSpan(); ; )
         {
-            if (tree.TryGetValue(s, out list)) return list;
+            if (tree.TryGet(s, out list)) return lists[list];
             int dot = s.IndexOf('.');
             if (dot < 0) return null;
-            s = s[(dot + 1)..];
+            s = s.Slice(dot + 1);
         }
     }
 
     string? Pattern(string name, bool allow, bool important)
     {
-        foreach (var (re, list, a, now) in patterns)
+        foreach (var (re, needle, list) in patterns[Kind(allow, important)])
         {
-            if (a != allow || now != important) continue;
+            if (needle.Length > 0 && name.IndexOf(needle, StringComparison.Ordinal) < 0) continue;
             try { if (re.IsMatch(name)) return list; }
             catch (RegexMatchTimeoutException) { }   // a list's regex that runs away matches nothing
         }
         return null;
+    }
+}
+
+/// <summary>
+/// Names (lower-case ASCII, as rules hold them), each with a small number, kept compactly: the names' letters one byte
+/// each in one array, an open-addressing table of where each starts. About a third of a Dictionary of strings' memory,
+/// and a lookup copies nothing. Filled while the rules are built, then only read.
+/// </summary>
+sealed class NameSet
+{
+    byte[] letters = new byte[256];
+    int used;
+    int[] starts = new int[16];
+    byte[] lengths = new byte[16];
+    ushort[] values = new ushort[16];
+    int count;
+    int[] slots = new int[32];   // entry + 1; 0 is empty
+
+    static uint Hash(ReadOnlySpan<char> name)
+    {
+        uint h = 2166136261;
+        foreach (char c in name) h = (h ^ c) * 16777619;
+        return h;
+    }
+
+    bool Same(int entry, ReadOnlySpan<char> name)
+    {
+        if (lengths[entry] != name.Length) return false;
+        int at = starts[entry];
+        for (int i = 0; i < name.Length; i++) if (letters[at + i] != name[i]) return false;
+        return true;
+    }
+
+    int Slot(ReadOnlySpan<char> name)
+    {
+        int mask = slots.Length - 1;
+        for (int i = (int)(Hash(name) & (uint)mask); ; i = (i + 1) & mask)
+            if (slots[i] == 0 || Same(slots[i] - 1, name)) return i;
+    }
+
+    public bool TryGet(ReadOnlySpan<char> name, out ushort value)
+    {
+        value = 0;
+        if (count == 0 || name.Length > 255) return false;
+        int slot = slots[Slot(name)];
+        if (slot == 0) return false;
+        value = values[slot - 1];
+        return true;
+    }
+
+    /// <summary>Adds the name (ASCII, at most 255 letters) with its value; false when it is there already.</summary>
+    public bool TryAdd(string name, ushort value)
+    {
+        if (name.Length > 255) return false;
+        if ((count + 1) * 4 > slots.Length * 3) Grow();
+        int slot = Slot(name.AsSpan());
+        if (slots[slot] != 0) return false;
+        if (count == starts.Length)
+        {
+            Array.Resize(ref starts, count * 2);
+            Array.Resize(ref lengths, count * 2);
+            Array.Resize(ref values, count * 2);
+        }
+        if (used + name.Length > letters.Length) Array.Resize(ref letters, Math.Max(letters.Length * 2, used + name.Length));
+        for (int i = 0; i < name.Length; i++) letters[used + i] = (byte)name[i];
+        starts[count] = used;
+        lengths[count] = (byte)name.Length;
+        values[count] = value;
+        used += name.Length;
+        slots[slot] = ++count;
+        return true;
+    }
+
+    void Grow()
+    {
+        var old = slots;
+        slots = new int[old.Length * 2];
+        int mask = slots.Length - 1;
+        foreach (int entry in old)
+        {
+            if (entry == 0) continue;
+            int i = (int)(Hash(Name(entry - 1)) & (uint)mask);
+            while (slots[i] != 0) i = (i + 1) & mask;
+            slots[i] = entry;
+        }
+    }
+
+    ReadOnlySpan<char> Name(int entry)
+    {
+        var name = new char[lengths[entry]];
+        for (int i = 0; i < name.Length; i++) name[i] = (char)letters[starts[entry] + i];
+        return name;
+    }
+
+    /// <summary>The arrays cut to what they hold, once a list is in: the doubling's spare room given back.</summary>
+    public void Trim()
+    {
+        if (letters.Length > used) Array.Resize(ref letters, Math.Max(used, 1));
+        if (starts.Length > count)
+        {
+            Array.Resize(ref starts, Math.Max(count, 1));
+            Array.Resize(ref lengths, Math.Max(count, 1));
+            Array.Resize(ref values, Math.Max(count, 1));
+        }
     }
 }
 

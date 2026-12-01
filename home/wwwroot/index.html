@@ -239,8 +239,10 @@
               <small>Asked only when none of the upstream servers answers, so the home keeps its internet.</small>
             </label>
             <label>A blocked name is answered
-              <select id="opt-block"><option value="0">with 0.0.0.0 (as AdGuard Home does)</option><option value="1">as a name that doesn't exist (NXDOMAIN)</option><option value="2">as refused</option></select>
+              <select id="opt-block"><option value="0">with 0.0.0.0 (as AdGuard Home does)</option><option value="1">as a name that doesn't exist (NXDOMAIN)</option><option value="2">as refused</option><option value="3">with this server's page, which says why</option></select>
+              <small>With this server's page, a browser opening a blocked site gets a page from Net Labs Home in its place: why it is blocked, and a button to ask for it. Over https the browser warns first that the certificate isn't to be trusted (it is made here, for that name only); past the warning, the page. Sites that always want https (HSTS, like google.com) show the warning with no way past it. Ports 80 and 443 of this server are used for it; in Docker, publish them and set NETLABS_HOME_ADDRESS.</small>
             </label>
+            <p class="state" id="opt-block-state" role="status"></p>
             <h3 class="later">Protections</h3>
             <label class="check"><input type="checkbox" id="opt-lookalike"> Block names made to look like others</label>
             <p class="muted small">Such as <code>аррӏе.com</code>, written in Cyrillic letters drawn like Latin ones.</p>

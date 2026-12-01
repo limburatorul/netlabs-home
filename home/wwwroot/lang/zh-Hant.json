@@ -680,5 +680,21 @@
  "None yet.": "還沒有。",
  "Every site": "所有網站",
  "Stop hiding {0} on {1}": "不再在 {1} 上隱藏 {0}",
- "Parts of pages hidden with Net Labs' browser extension, by right-clicking them and choosing Block element. They are kept here, among the custom rules, so every browser with the extension hides them too. They don't change what DNS blocks.": "使用 Net Labs 瀏覽器擴充功能隱藏的頁面部分（按右鍵後選擇 Block element）。它們保存在這裡的自訂規則中，因此每個安裝了擴充功能的瀏覽器也會隱藏它們。它們不會改變 DNS 封鎖的內容。"
+ "Parts of pages hidden with Net Labs' browser extension, by right-clicking them and choosing Block element. They are kept here, among the custom rules, so every browser with the extension hides them too. They don't change what DNS blocks.": "使用 Net Labs 瀏覽器擴充功能隱藏的頁面部分（按右鍵後選擇 Block element）。它們保存在這裡的自訂規則中，因此每個安裝了擴充功能的瀏覽器也會隱藏它們。它們不會改變 DNS 封鎖的內容。",
+ "{0} is blocked by Net Labs Home": "{0} 已被 Net Labs Home 封鎖",
+ "A note for whoever runs the filter (optional)": "給過濾器管理者的留言（選填）",
+ "Ask to unblock": "要求解除封鎖",
+ "Asked. You'll be able to open it once it's allowed.": "已要求。允許後即可開啟。",
+ "Blocked · Net Labs Home": "已封鎖 · Net Labs Home",
+ "Blocked names are answered with this server's address, and its page answers there.": "被封鎖的名稱會以此伺服器的位址回應，並由它的頁面在該處顯示。",
+ "Everything blocked for this device lately": "此裝置最近被封鎖的所有項目",
+ "In Docker, blocked names are answered with 0.0.0.0 until NETLABS_HOME_ADDRESS gives this server's address on the home network.": "在 Docker 中，被封鎖的名稱會以 0.0.0.0 回應，直到 NETLABS_HOME_ADDRESS 指定此伺服器在家用網路中的位址。",
+ "Port 443 couldn't be opened (another program holds it): the page answers over http only.": "無法開啟連接埠 443（另一個程式正在使用）：頁面只透過 http 顯示。",
+ "Port 80 couldn't be opened (another program holds it): blocked names get this server's address, but no page answers there.": "無法開啟連接埠 80（另一個程式正在使用）：被封鎖的名稱會取得此伺服器的位址，但那裡沒有頁面回應。",
+ "This device": "此裝置",
+ "Try again": "重試",
+ "Why": "原因",
+ "With this server's page, a browser opening a blocked site gets a page from Net Labs Home in its place: why it is blocked, and a button to ask for it. Over https the browser warns first that the certificate isn't to be trusted (it is made here, for that name only); past the warning, the page. Sites that always want https (HSTS, like google.com) show the warning with no way past it. Ports 80 and 443 of this server are used for it; in Docker, publish them and set NETLABS_HOME_ADDRESS.": "使用此伺服器的頁面時，瀏覽器開啟被封鎖的網站會改為看到 Net Labs Home 的頁面：封鎖原因，以及要求開啟的按鈕。透過 https 時，瀏覽器會先警告憑證不可信任（它在此處僅為該名稱產生）；略過警告後即顯示頁面。一律要求 https 的網站（HSTS，例如 google.com）會顯示無法略過的警告。此功能使用此伺服器的連接埠 80 和 443；在 Docker 中，請發布這兩個連接埠並設定 NETLABS_HOME_ADDRESS。",
+ "with this server's page, which says why": "以此伺服器的頁面回應（說明原因）",
+ "Only the queries of {0}": "僅顯示 {0} 的查詢"
 }

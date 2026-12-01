@@ -680,5 +680,21 @@
  "None yet.": "まだありません。",
  "Every site": "すべてのサイト",
  "Stop hiding {0} on {1}": "{1} で {0} を非表示にしない",
- "Parts of pages hidden with Net Labs' browser extension, by right-clicking them and choosing Block element. They are kept here, among the custom rules, so every browser with the extension hides them too. They don't change what DNS blocks.": "Net Labs のブラウザー拡張機能で非表示にしたページの部分です (右クリックして Block element を選択)。カスタムルールの中にここで保存されるため、拡張機能を入れたすべてのブラウザーでも非表示になります。DNS がブロックする内容は変わりません。"
+ "Parts of pages hidden with Net Labs' browser extension, by right-clicking them and choosing Block element. They are kept here, among the custom rules, so every browser with the extension hides them too. They don't change what DNS blocks.": "Net Labs のブラウザー拡張機能で非表示にしたページの部分です (右クリックして Block element を選択)。カスタムルールの中にここで保存されるため、拡張機能を入れたすべてのブラウザーでも非表示になります。DNS がブロックする内容は変わりません。",
+ "{0} is blocked by Net Labs Home": "{0} は Net Labs Home によってブロックされています",
+ "A note for whoever runs the filter (optional)": "フィルターの管理者へのメモ (省略可)",
+ "Ask to unblock": "ブロック解除を要求",
+ "Asked. You'll be able to open it once it's allowed.": "要求しました。許可されると開けるようになります。",
+ "Blocked · Net Labs Home": "ブロック済み · Net Labs Home",
+ "Blocked names are answered with this server's address, and its page answers there.": "ブロックされた名前にはこのサーバーのアドレスで応答し、そこでこのサーバーのページが表示されます。",
+ "Everything blocked for this device lately": "このデバイスで最近ブロックされたものすべて",
+ "In Docker, blocked names are answered with 0.0.0.0 until NETLABS_HOME_ADDRESS gives this server's address on the home network.": "Docker では、NETLABS_HOME_ADDRESS でホーム ネットワーク上のこのサーバーのアドレスを指定するまで、ブロックされた名前には 0.0.0.0 で応答します。",
+ "Port 443 couldn't be opened (another program holds it): the page answers over http only.": "ポート 443 を開けませんでした (別のプログラムが使用中): ページは http でのみ表示されます。",
+ "Port 80 couldn't be opened (another program holds it): blocked names get this server's address, but no page answers there.": "ポート 80 を開けませんでした (別のプログラムが使用中): ブロックされた名前にはこのサーバーのアドレスが返されますが、ページは表示されません。",
+ "This device": "このデバイス",
+ "Try again": "再試行",
+ "Why": "理由",
+ "With this server's page, a browser opening a blocked site gets a page from Net Labs Home in its place: why it is blocked, and a button to ask for it. Over https the browser warns first that the certificate isn't to be trusted (it is made here, for that name only); past the warning, the page. Sites that always want https (HSTS, like google.com) show the warning with no way past it. Ports 80 and 443 of this server are used for it; in Docker, publish them and set NETLABS_HOME_ADDRESS.": "このサーバーのページを使うと、ブロックされたサイトを開いたブラウザーには代わりに Net Labs Home のページが表示されます: ブロックの理由と、解除を要求するボタン。https では、ブラウザーがまず証明書を信頼できないと警告します (この名前専用にここで作成されたものです)。警告を進むとページが表示されます。常に https を求めるサイト (google.com などの HSTS) では、警告を進む方法はありません。このサーバーのポート 80 と 443 を使用します。Docker では、これらを公開して NETLABS_HOME_ADDRESS を設定してください。",
+ "with this server's page, which says why": "このサーバーのページで (理由を表示)",
+ "Only the queries of {0}": "{0} のクエリのみ"
 }

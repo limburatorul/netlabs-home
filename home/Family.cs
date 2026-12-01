@@ -143,5 +143,5 @@ public sealed class Notifier(Store store)
     static string Ascii(string text) => new(text.Where(c => c is >= ' ' and < '\u007f').ToArray());
 }
 
-/// <summary>A device asking for a blocked name to be opened, waiting for the one who runs the filter to say.</summary>
-public sealed record UnblockRequest(string Id, DateTime Time, string Address, string Name, string Reason);
+/// <summary>A device asking for a blocked name to be opened, waiting for the one who runs the filter to say; with a note from its user, from the page for blocked names.</summary>
+public sealed record UnblockRequest(string Id, DateTime Time, string Address, string Name, string Reason, string? Note = null);

@@ -14,10 +14,14 @@ services:
       - "${LAN_IP}:53:53/udp"
       - "${LAN_IP}:53:53/tcp"
       - "${LAN_IP}:3000:3000/tcp"
+      # for "A blocked name is answered with this server's page" (Settings → DNS), when nothing else here uses 80 and 443:
+      # - "${LAN_IP}:80:80/tcp"
+      # - "${LAN_IP}:443:443/tcp"
     volumes:
       - netlabs-home-data:/data
     environment:
       - TZ=${TZ:-Etc/UTC}
+      - NETLABS_HOME_ADDRESS=${LAN_IP}   # blocked names are answered with it, for that page: the container's own address is out of the devices' reach
     sysctls:
       - net.ipv4.ip_unprivileged_port_start=0   # port 53 without root
     cap_drop: [ALL]

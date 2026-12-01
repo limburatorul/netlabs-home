@@ -72,6 +72,13 @@ public sealed class DnsServer : IDisposable
     /// <summary>How a blocked name is answered: 0 with 0.0.0.0 and ::, 1 with "no such name", 2 with "refused".</summary>
     public volatile int BlockMode;
     /// <summary>
+    /// Net Labs Home's page for blocked names: given this server's address a blocked query came to (its socket's own;
+    /// 0.0.0.0 or :: for a socket on every address), the address to answer it with, where a page says why; null: as
+    /// <see cref="BlockMode"/> says. A query that came another way (<see cref="Resolve"/>) is answered as BlockMode says.
+    /// </summary>
+    public volatile Func<IPAddress, IPAddress?>? PageAddress;
+    static readonly AsyncLocal<IPAddress?> arrivedAt = new();
+    /// <summary>
     /// A look at an upstream's answer before it is given (Net Labs Home): the name asked, the answer, the device; what
     /// blocks it, or null. Its rebinding check and its policies' say on the names an answer is an alias of.
     /// </summary>
@@ -143,6 +150,7 @@ public sealed class DnsServer : IDisposable
 
     async Task ServeUdp(UdpClient udp)
     {
+        var at = ((IPEndPoint)udp.Client.LocalEndPoint!).Address;
         while (!stop.IsCancellationRequested)
         {
             UdpReceiveResult r;
@@ -153,6 +161,7 @@ public sealed class DnsServer : IDisposable
             if (Allow is { } allow && !allow(Unmapped(r.RemoteEndPoint.Address))) continue;
             _ = Task.Run(async () =>
             {
+                arrivedAt.Value = at;
                 byte[]? answer = await Answer(r.Buffer, tcp: false, Unmapped(r.RemoteEndPoint.Address));
                 if (answer is not null) try { await udp.SendAsync(answer, r.RemoteEndPoint); } catch (Exception e) when (e is SocketException or ObjectDisposedException) { }
             });
@@ -161,6 +170,7 @@ public sealed class DnsServer : IDisposable
 
     async Task ServeTcp(TcpListener listener)
     {
+        var at = ((IPEndPoint)listener.LocalEndpoint).Address;
         while (!stop.IsCancellationRequested)
         {
             TcpClient client;
@@ -172,6 +182,7 @@ public sealed class DnsServer : IDisposable
             if ((Allow is { } allow && !allow(from)) || !tcpSlots.Wait(0)) { client.Dispose(); continue; }
             _ = Task.Run(async () =>
             {
+                arrivedAt.Value = at;
                 using (client)
                 try
                 {
@@ -287,8 +298,10 @@ public sealed class DnsServer : IDisposable
         while (log.Count > LogSize) log.TryDequeue(out _);
     }
 
-    /// <summary>The answer for a blocked name, as <see cref="BlockMode"/> says.</summary>
-    public byte[] BlockedAnswer(ReadOnlySpan<byte> query, int questionEnd, ushort type) => BlockMode switch
+    /// <summary>The answer for a blocked name, as <see cref="BlockMode"/> says, or with the page's address (<see cref="PageAddress"/>; A or AAAA as it is, nothing else).</summary>
+    public byte[] BlockedAnswer(ReadOnlySpan<byte> query, int questionEnd, ushort type) =>
+        PageAddress is { } page && arrivedAt.Value is { } at && page(at) is { } here ? DnsPacket.WithAddresses(query, questionEnd, type, [here], 10)
+        : BlockMode switch
     {
         1 => DnsPacket.Error(query, questionEnd, DnsPacket.NxDomain),
         2 => DnsPacket.Error(query, questionEnd, DnsPacket.Refused),

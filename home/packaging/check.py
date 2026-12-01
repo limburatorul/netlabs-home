@@ -1,7 +1,8 @@
 """
 Net Labs Home's settings checked end to end: profiles, hours, own services, lifting, forwarding, the log's note, backup.
 Against a fresh run on test ports (a new data folder, with internet):
-  STATE_DIRECTORY=<empty folder> NETLABS_HOME_DNS_PORT=5399 NETLABS_HOME_WEB_PORT=3999 netlabs-home   then   python check.py
+  STATE_DIRECTORY=<empty folder> NETLABS_HOME_DNS_PORT=5399 NETLABS_HOME_WEB_PORT=3999 NETLABS_HOME_PAGE_HTTP_PORT=3980 NETLABS_HOME_PAGE_HTTPS_PORT=3943 netlabs-home
+  then   python check.py
 """
 import json, socket, struct, sys, urllib.request, datetime, time, hmac, hashlib, base64
 BASE = 'http://127.0.0.1:3999/api/v1'
@@ -192,6 +193,61 @@ check(len(waiting) == 1 and waiting[0]['name'] == 'www.tiktok.com' and waiting[0
 call('POST', '/requests/' + waiting[0]['id'] + '/approve')
 check(ask('www.tiktok.com', '127.0.0.3') != 'blocked' and call('GET', '/requests') == [], 'yes opens it for that device\'s profile, and the request is gone')
 call('DELETE', '/profiles/' + fam)
+
+# the page for blocked names (run with NETLABS_HOME_PAGE_HTTP_PORT=3980 NETLABS_HOME_PAGE_HTTPS_PORT=3943: 80 and 443 aren't the test's)
+import http.client, ssl
+def page(host, path='/', method='GET', body=None, headers={}, tls=False):
+    if tls:   # with the name as SNI, as a browser sends it (Python sends none for an address)
+        ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+        c = http.client.HTTPSConnection('127.0.0.1', 3943, timeout=10, context=ctx)
+        c.sock = ctx.wrap_socket(socket.create_connection(('127.0.0.1', 3943), timeout=10), server_hostname=host)
+    else: c = http.client.HTTPConnection('127.0.0.1', 3980, timeout=10)
+    c.request(method, path, body=body, headers={'Host': host, **headers})
+    r = c.getresponse(); text = r.read().decode('utf-8', 'replace')
+    cert = c.sock.getpeercert(binary_form=True) if tls else None
+    return r.status, dict(r.getheaders()), text, cert
+OPT = call('GET', '/options')
+check(call('PUT', '/options', {**OPT, 'blockMode': 3}) == {'ok': True}, 'a blocked name can be answered with this server\'s page')
+check(ask('doubleclick.net', full=True) == ['127.0.0.1'] and ask('doubleclick.net', kind=28) == 'rcode 0' and ask('example.org') == 'answered', 'A gets the address it was asked at, AAAA at an IPv4 address nothing; allowed names as ever')
+check('page answers there' in (call('GET', '/status')['dns']['page'] or ''), 'Settings says the page answers: ' + str(call('GET', '/status')['dns']['page']))
+st, hd, text, _ = page('doubleclick.net', '/some/path?x=1')
+check(st == 200 and 'no-store' in hd.get('Cache-Control', '') and '<meta name="netlabs-home-blocked" content="doubleclick.net">' in text
+      and '<meta name="netlabs-home-server" content="http://127.0.0.1:3999/">' in text and '<meta name="netlabs-home-reason" content="' in text
+      and 'content=""' not in text.split('netlabs-home-reason')[1][:12], 'over http, the blocked name gets the page, with the meta tags')
+st, hd, text, cert = page('doubleclick.net', tls=True)
+check(st == 200 and 'netlabs-home-blocked" content="doubleclick.net"' in text and cert and b'doubleclick.net' in cert, 'over https too, with a certificate made for that name')
+alpn = ssl.create_default_context(); alpn.check_hostname = False; alpn.verify_mode = ssl.CERT_NONE; alpn.set_alpn_protocols(['h2', 'http/1.1'])
+with alpn.wrap_socket(socket.create_connection(('127.0.0.1', 3943), timeout=10), server_hostname='doubleclick.net') as s: proto = s.selected_alpn_protocol()
+check(proto == 'h2', 'and HTTP/2 offered, as Kestrel offers it (DNS over HTTPS shares this TLS): ' + str(proto))
+check(page('doubleclick.net', '/.netlabs-home/blocked.js')[0] == 200 and page('doubleclick.net', '/.netlabs-home/lang/de.json')[2].startswith('{'), 'its script and languages under the same name')
+check(page('127.0.0.1')[0] == 302 and page('127.0.0.1')[1].get('Location') == 'http://127.0.0.1:3999/', 'this server\'s own address goes to the interface')
+check(page('doubleclick.net', '/.netlabs-home/ask', 'POST', json.dumps({'note': 'for work'}), {'Content-Type': 'application/json'})[0] == 403, 'asking without the header is refused')
+st = page('doubleclick.net', '/.netlabs-home/ask', 'POST', json.dumps({'note': 'for work'}), {'Content-Type': 'application/json', 'X-Requested-With': 'netlabs-home'})[0]
+asked = [r for r in call('GET', '/requests') if r['name'] == 'doubleclick.net']
+check(st == 200 and len(asked) == 1 and asked[0]['note'] == 'for work' and asked[0]['address'] == '127.0.0.1', 'the page asks for its name, with the note')
+call('DELETE', '/requests/' + asked[0]['id']) if asked else None
+check(page('never-asked.example', '/.netlabs-home/ask', 'POST', '{}', {'Content-Type': 'application/json', 'X-Requested-With': 'netlabs-home'})[0] == 400, 'a name not blocked for this device can\'t be asked for')
+# DNS over HTTPS on the page's https port: its own name keeps its certificate and /dns-query, the others get the page
+import subprocess, tempfile, os
+cert_dir = tempfile.mkdtemp()
+try:
+    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-days', '2', '-subj', '/CN=home.test',
+        '-addext', 'subjectAltName=DNS:home.test', '-keyout', os.path.join(cert_dir, 'k.pem'), '-out', os.path.join(cert_dir, 'c.pem')], check=True, capture_output=True)
+    pem = lambda n: open(os.path.join(cert_dir, n)).read()
+    check(call('PUT', '/encrypted', {'enabled': True, 'certificate': pem('c.pem'), 'key': pem('k.pem'), 'tlsPort': 8853, 'httpsPort': 3943}) == {'ok': True}, 'DNS over HTTPS takes the page\'s https port')
+    q = struct.pack('>HHHHHH', 0, 0x0100, 1, 0, 0, 0) + b'\x07example\x03org\x00' + struct.pack('>HH', 1, 1)
+    st, hd, _, cert = page('home.test', '/dns-query?dns=' + base64.urlsafe_b64encode(q).decode().rstrip('='), tls=True)
+    check(st == 200 and hd.get('Content-Type') == 'application/dns-message' and b'home.test' in cert, 'its own name: its certificate, and DNS over HTTPS answers')
+    st, _, text, cert = page('doubleclick.net', tls=True)
+    check(st == 200 and 'netlabs-home-blocked" content="doubleclick.net"' in text and b'home.test' not in cert, 'another name there: the page, with a certificate of its own')
+    call('PUT', '/encrypted', {'enabled': False, 'certificate': '', 'key': '', 'tlsPort': 853, 'httpsPort': 443})
+    check(page('doubleclick.net', tls=True)[0] == 200, 'DNS over HTTPS off: the page takes the port back')
+except (FileNotFoundError, subprocess.CalledProcessError) as e:
+    print('skip  the page beside DNS over HTTPS: openssl is needed to make a test certificate (' + str(e) + ')')
+call('PUT', '/options', OPT)
+try: page('doubleclick.net'); closed = False
+except OSError: closed = True
+check(ask('doubleclick.net') == 'blocked' and closed and call('GET', '/status')['dns']['page'] is None, 'turned off: 0.0.0.0 again, and the page is gone')
 
 # ready-made lists, the categories there are, and where word is sent
 check(len(call('GET', '/lists/ready')) >= 10 and {c['id'] for c in call('GET', '/categories')} >= {'adult', 'gambling', 'bypass', 'piracy', 'dating', 'drugs', 'scams'}, 'the ready-made lists and the seven categories are offered')

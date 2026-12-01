@@ -134,11 +134,49 @@ static class SelfTest
             && yaml["user_rules"] is List<object?> { Count: 1 } ur && (string?)ur[0] == "||x.example^", "AdGuard Home's settings file reads: maps, lists, quoted values, lists at their key's own column");
         Check(MiniYaml.Read("just words") is null && MiniYaml.Read("") is null, "what isn't such a file doesn't read");
 
+        // The page for blocked names: the address a blocked query came to, and a certificate for that name alone
+        foreach (var (ok, what) in PageChecks().GetAwaiter().GetResult()) Check(ok, what);
+        using (var cert = BlockPage.Make(BlockPage.CertificateName("Ads.Example.")))
+            Check(cert.MatchesHostname("ads.example") && !cert.MatchesHostname("other.example") && cert.Subject == cert.Issuer && cert.HasPrivateKey
+                && cert.Extensions.OfType<System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension>().Single() is { CertificateAuthority: false, Critical: true }
+                && cert.NotAfter <= DateTime.Now.AddDays(7), "a certificate made for a blocked name: that name alone, self-signed, 7 days, not a CA");
+        Check(BlockPage.CertificateName("not a name") == "blocked.invalid" && BlockPage.CertificateName(null) == "blocked.invalid" && BlockPage.CertificateName("a..b") == "blocked.invalid",
+            "what isn't a host name gets a certificate for no site");
+
         // The recursive resolver, in a small internet of its own on this machine's loopback addresses
         foreach (var (ok, what) in RecursiveChecks().GetAwaiter().GetResult()) Check(ok, what);
 
         Console.WriteLine(failed == 0 ? "selftest: all holds" : $"selftest: {failed} failed");
         return failed == 0 ? 0 : 1;
+
+        // a DNS server on a free port of 127.0.0.1 (and ::1), blocking blocked.example, with the page's mode on
+        static async Task<List<(bool, string)>> PageChecks()
+        {
+            var results = new List<(bool, string)>();
+            using var server = new NetLabs.DnsServer(IPAddress.Parse("127.0.0.9")) { BlockMode = BlockPage.Mode, PageAddress = BlockPage.Reachable };
+            server.Rules.Add("||blocked.example^", "t");
+            bool six = Socket.OSSupportsIPv6;
+            int port;
+            using (var probe = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0))) port = ((IPEndPoint)probe.Client.LocalEndPoint!).Port;
+            try { server.Start(six ? [IPAddress.Loopback, IPAddress.IPv6Loopback] : [IPAddress.Loopback], port); }
+            catch (SocketException x) { Console.WriteLine("skip  the page's answers: " + x.Message); return results; }
+            async Task<string> Ask(IPAddress to, ushort type)
+            {
+                using var udp = new UdpClient(to.AddressFamily);
+                byte[] q = NetLabs.DnsPacket.Query("blocked.example", type);
+                await udp.SendAsync(q, new IPEndPoint(to, port));
+                var r = (await udp.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(3))).Buffer;
+                return (r[3] & 0x0F) != 0 ? "rcode " + (r[3] & 0x0F) : string.Join(",", NetLabs.DnsPacket.Addresses(r)) is { Length: > 0 } a ? a : "none";
+            }
+            results.Add((await Ask(IPAddress.Loopback, 1) == "127.0.0.1" && await Ask(IPAddress.Loopback, 28) == "none" && await Ask(IPAddress.Loopback, 16) == "none",
+                "page: a blocked A query gets the address it came to; AAAA asked at an IPv4 address and other types get nothing"));
+            if (six) results.Add((await Ask(IPAddress.IPv6Loopback, 28) == "::1" && await Ask(IPAddress.IPv6Loopback, 1) == "none", "page: asked at an IPv6 address, AAAA gets it and A nothing"));
+            results.Add((await server.Resolve(NetLabs.DnsPacket.Query("blocked.example", 1), null) is { } other && string.Join(",", NetLabs.DnsPacket.Addresses(other)) == "0.0.0.0",
+                "page: a query that came another way (encrypted DNS) gets 0.0.0.0"));
+            server.PageAddress = null;
+            results.Add((await Ask(IPAddress.Loopback, 1) == "0.0.0.0", "page: with the mode off, 0.0.0.0 again"));
+            return results;
+        }
 
         static async Task<List<(bool, string)>> RecursiveChecks()
         {

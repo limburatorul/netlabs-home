@@ -7,17 +7,18 @@
 const fs = require('fs'), path = require('path');
 const www = path.join(__dirname, '..', 'wwwroot'), home = path.join(__dirname, '..');
 const keys = new Set();
-const add = s => { s = s.replace(/\s+/g, ' ').trim(); if (/[A-Za-z]{2}/.test(s) && !/^(https?:|\/|#|\.)/.test(s)) keys.add(s); };
+// not a {{value}} the server puts in the page for blocked names: that page's script says those sentences through t()
+const add = s => { s = s.replace(/\s+/g, ' ').trim(); if (/[A-Za-z]{2}/.test(s) && !/^(https?:|\/|#|\.)/.test(s) && !s.includes('{{')) keys.add(s); };
 const decode = s => s.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
 
 // the pages: every text between tags, and the attributes the page translates
-for (const page of ['index.html', 'ask.html']) {
+for (const page of ['index.html', 'ask.html', 'blocked.html']) {
   const html = fs.readFileSync(path.join(www, page), 'utf8').replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/g, '');
   for (const m of html.matchAll(/>([^<]+)</g)) add(decode(m[1]));
   for (const m of html.matchAll(/\s(?:placeholder|aria-label|title|data-title)="([^"]*)"/g)) add(decode(m[1]));
 }
 // the scripts: what goes through t() (literal keys), and the literal texts given to el(), say(), option()
-for (const script of ['app.js', 'ask.js']) {
+for (const script of ['app.js', 'ask.js', 'blocked.js']) {
   // without comments: an apostrophe in one would be taken for the start of a string
   const js = fs.readFileSync(path.join(www, script), 'utf8').replace(/^\s*\/\/.*$/gm, '').replace(/\s{2,}\/\/ .*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
   const literal = String.raw`'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"`;

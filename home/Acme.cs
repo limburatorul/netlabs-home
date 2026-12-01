@@ -31,7 +31,7 @@ public sealed class AcmeSettings
 /// Cloudflare's or DuckDNS's API. The certificate and its key are written next to the settings, and Encrypted DNS
 /// reads them from there (as it reads any certificate kept in a file).
 /// </summary>
-public sealed class Acme(Store store, EncryptedDns encrypted)
+public sealed class Acme(Store store, EncryptedDns encrypted, BlockPage page)
 {
     // RFC 8555 6.1: an ACME client names itself (Pebble, Let's Encrypt's test server, refuses one that doesn't)
     static readonly HttpClient web = new() { Timeout = TimeSpan.FromSeconds(30), DefaultRequestHeaders = { { "User-Agent", "NetLabsHome/" + typeof(Acme).Assembly.GetName().Version?.ToString(3) } } };
@@ -192,6 +192,12 @@ public sealed class Acme(Store store, EncryptedDns encrypted)
 
     async Task<IAsyncDisposable> Prove(AcmeSettings s, string token, string keyAuthorization)
     {
+        if (s.Proof == "http" && page.Holds80)
+        {
+            // port 80 is the page for blocked names' (or the interface's): the answer is given there, before anything else
+            page.Challenge = Tuple.Create(token, keyAuthorization);
+            return new Undo(() => { page.Challenge = null; return Task.CompletedTask; });
+        }
         if (s.Proof == "http") return new ChallengeFile(token, keyAuthorization);
         string txt = B64(SHA256.HashData(Encoding.ASCII.GetBytes(keyAuthorization)));
         var record = s.Proof == "duckdns" ? await DuckDns(s, txt) : await Cloudflare(s, txt);

@@ -680,5 +680,21 @@
  "None yet.": "Henüz yok.",
  "Every site": "Her site",
  "Stop hiding {0} on {1}": "{1} üzerinde {0} gizlemeyi bırak",
- "Parts of pages hidden with Net Labs' browser extension, by right-clicking them and choosing Block element. They are kept here, among the custom rules, so every browser with the extension hides them too. They don't change what DNS blocks.": "Net Labs tarayıcı uzantısıyla, sağ tıklayıp Block element seçilerek gizlenen sayfa parçaları. Burada, özel kuralların arasında saklanırlar; böylece uzantının olduğu her tarayıcı onları da gizler. DNS’in engellediklerini değiştirmezler."
+ "Parts of pages hidden with Net Labs' browser extension, by right-clicking them and choosing Block element. They are kept here, among the custom rules, so every browser with the extension hides them too. They don't change what DNS blocks.": "Net Labs tarayıcı uzantısıyla, sağ tıklayıp Block element seçilerek gizlenen sayfa parçaları. Burada, özel kuralların arasında saklanırlar; böylece uzantının olduğu her tarayıcı onları da gizler. DNS’in engellediklerini değiştirmezler.",
+ "{0} is blocked by Net Labs Home": "{0}, Net Labs Home tarafından engellendi",
+ "A note for whoever runs the filter (optional)": "Filtreyi yöneten kişiye bir not (isteğe bağlı)",
+ "Ask to unblock": "Engelin kaldırılmasını iste",
+ "Asked. You'll be able to open it once it's allowed.": "İstendi. İzin verildiğinde açabileceksiniz.",
+ "Blocked · Net Labs Home": "Engellendi · Net Labs Home",
+ "Blocked names are answered with this server's address, and its page answers there.": "Engellenen adlar bu sunucunun adresiyle yanıtlanır ve orada sunucunun sayfası yanıt verir.",
+ "Everything blocked for this device lately": "Bu cihaz için son zamanlarda engellenen her şey",
+ "In Docker, blocked names are answered with 0.0.0.0 until NETLABS_HOME_ADDRESS gives this server's address on the home network.": "Docker'da, NETLABS_HOME_ADDRESS bu sunucunun ev ağındaki adresini verene kadar engellenen adlar 0.0.0.0 ile yanıtlanır.",
+ "Port 443 couldn't be opened (another program holds it): the page answers over http only.": "Bağlantı noktası 443 açılamadı (başka bir program kullanıyor): sayfa yalnızca http üzerinden yanıt verir.",
+ "Port 80 couldn't be opened (another program holds it): blocked names get this server's address, but no page answers there.": "Bağlantı noktası 80 açılamadı (başka bir program kullanıyor): engellenen adlar bu sunucunun adresini alır, ancak orada hiçbir sayfa yanıt vermez.",
+ "This device": "Bu cihaz",
+ "Try again": "Yeniden dene",
+ "Why": "Neden",
+ "With this server's page, a browser opening a blocked site gets a page from Net Labs Home in its place: why it is blocked, and a button to ask for it. Over https the browser warns first that the certificate isn't to be trusted (it is made here, for that name only); past the warning, the page. Sites that always want https (HSTS, like google.com) show the warning with no way past it. Ports 80 and 443 of this server are used for it; in Docker, publish them and set NETLABS_HOME_ADDRESS.": "Bu sunucunun sayfasıyla, engellenmiş bir siteyi açan tarayıcı onun yerine Net Labs Home'dan bir sayfa alır: neden engellendiği ve onu istemek için bir düğme. https'de tarayıcı önce sertifikaya güvenilemeyeceği uyarısını gösterir (yalnızca o ad için burada oluşturulur); uyarıdan sonra sayfa gelir. Her zaman https isteyen siteler (google.com gibi HSTS) uyarıyı geçme yolu olmadan gösterir. Bunun için bu sunucunun 80 ve 443 bağlantı noktaları kullanılır; Docker'da bunları yayımlayın ve NETLABS_HOME_ADDRESS ayarlayın.",
+ "with this server's page, which says why": "bu sunucunun nedenini söyleyen sayfasıyla",
+ "Only the queries of {0}": "Yalnızca {0} sorguları"
 }

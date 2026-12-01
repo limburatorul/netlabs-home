@@ -13,13 +13,17 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- a small server on a Raspberry Pi as much as on a PC: workstation GC keeps the memory down -->
     <ServerGarbageCollection>false</ServerGarbageCollection>
+    <!-- no background collector thread and its own heap, and memory compacted and given back to the system early:
+         a filter that sits there for weeks wants a small, steady footprint more than the last bit of speed -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
     <!-- the single-file bundle compressed: about half the size on disk, a little slower to start -->
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <!-- the interface is served from inside the binary (Program.cs), not by the web SDK's static assets -->
     <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
     <!-- the builds and the packaging scripts live beside the project: not part of it -->
     <DefaultItemExcludes>$(DefaultItemExcludes);dist/**;packaging/**</DefaultItemExcludes>
-    <Version>1.6.3</Version>
+    <Version>1.7.0</Version>
     <Product>Net Labs Home</Product>
     <Company>Protagonist Labs</Company>
     <Copyright>Copyright (c) 2026 Protagonist Labs</Copyright>

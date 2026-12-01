@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="netlabs-home-blocked" content="{{name}}">
+<meta name="netlabs-home-reason" content="{{reason}}">
+<meta name="netlabs-home-server" content="{{server}}">
+<title>Blocked · Net Labs Home</title>
+<link rel="icon" href="/.netlabs-home/icon.svg">
+<link rel="stylesheet" href="/.netlabs-home/app.css">
+<script src="/.netlabs-home/lang.js" defer></script>
+<script src="/.netlabs-home/blocked.js" defer></script>
+</head>
+<body>
+<main class="gate">
+  <div class="card gate-card ask-card">
+    <div class="brand"><img src="/.netlabs-home/icon.svg" alt="" width="40" height="40"><h1 id="title">{{name}} is blocked by Net Labs Home</h1></div>
+    <ul class="list">
+      <li><span><small>Why</small><b id="reason">{{reason}}</b></span></li>
+      <li><span><small>This device</small><b>{{device}}</b></span></li>
+    </ul>
+    <form id="ask-form">
+      <label id="note-label">A note for whoever runs the filter (optional)
+        <textarea id="note" rows="2" maxlength="200"></textarea>
+      </label>
+      <p class="error" id="error" role="alert"></p>
+      <p class="ok" id="asked" role="status"></p>
+      <button class="primary" id="ask" type="submit">Ask to unblock</button>
+      <button class="primary" id="again" type="button" hidden>Try again</button>
+    </form>
+    <p class="muted small"><a href="{{server}}ask">Everything blocked for this device lately</a></p>
+  </div>
+</main>
+</body>
+</html>

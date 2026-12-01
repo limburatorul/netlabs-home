@@ -97,6 +97,9 @@ button.primary {
 button.primary:hover { background: linear-gradient(135deg, var(--accent), var(--accent2)); filter: brightness(1.1); }
 button.link { background: none; border-color: transparent; box-shadow: none; color: var(--text2); padding: 9px 12px; text-align: left; border-radius: 12px; font-weight: 400; }
 button.link:hover { background: var(--well); }
+/* a device's name that opens its queries: text in the row, underlined on hover */
+button.link.pick { padding: 0; border-radius: 4px; color: inherit; font: inherit; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.link.pick:hover { background: none; text-decoration: underline; }
 .link-like { background: none; border: none; box-shadow: none; padding: 0; color: var(--accent-text); border-radius: 4px; font-weight: 400; }
 .link-like:hover { background: none; text-decoration: underline; }
 

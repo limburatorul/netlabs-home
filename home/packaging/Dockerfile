@@ -21,7 +21,7 @@ ENV NETLABS_HOME_BIND=any
 # the base image's 8080 isn't used (the interface's port is the settings'): cleared, so the log doesn't warn of it
 ENV ASPNETCORE_HTTP_PORTS=
 VOLUME /data
-EXPOSE 53/udp 53/tcp 3000/tcp
+EXPOSE 53/udp 53/tcp 3000/tcp 80/tcp 443/tcp
 USER app
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["/app/netlabs-home", "--health"]
 ENTRYPOINT ["/app/netlabs-home"]

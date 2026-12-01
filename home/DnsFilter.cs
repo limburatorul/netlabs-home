@@ -447,14 +447,19 @@ public sealed class DnsFilter(Store store) : BackgroundService
         var o = options;
         server.Race = o.Race;
         server.BlockMode = o.BlockMode;
+        server.PageAddress = o.BlockMode == BlockPage.Mode ? BlockPage.Reachable : null;
         server.Fallback = Parse(o.Fallback);
         if (server.Cache is { } cache) cache.ServeStale = o.ServeStale;
+        OptionsApplied?.Invoke();
     }
+
+    /// <summary>After the options are put in use (at the start, from Settings, a restore, an import, the server followed): the page for blocked names follows its mode.</summary>
+    public event Action? OptionsApplied;
 
     /// <summary>The options replaced; null when done, else what is wrong with them (nothing changes then).</summary>
     public string? SetOptions(DnsOptions o)
     {
-        if (o.BlockMode is < 0 or > 2) return "A blocked name is answered with 0.0.0.0, with \"no such name\", or refused.";
+        if (o.BlockMode is < 0 or > BlockPage.Mode) return "A blocked name is answered with 0.0.0.0, with \"no such name\", refused, or with this server's page.";
         if (o.Fallback is not { Count: <= 4 }) return "Up to 4 fallback servers.";
         var own = OwnAddresses();
         var texts = new List<string>();
@@ -561,16 +566,18 @@ public sealed class DnsFilter(Store store) : BackgroundService
                 }
                 if (text is null) continue;
                 string content = text;
-                next[category.Id] = await Task.Run(() => { var r = new Rules(); r.Add(content, category.Name); return r; });
+                next[category.Id] = await Task.Run(() => { var r = new Rules(); AddList(r, content, category.Name); return r; });
             }
             // the filter lists some profile picked: from the copies Refresh keeps, under the list's own name
             var picked = store.Read(c => c.Profiles.SelectMany(p => p.Policy.OwnLists).Distinct()
                 .Select(source => c.Lists.FirstOrDefault(l => l.Source == source && l.Enabled && c.ProfileLists.Contains(source))).OfType<FilterList>().Select(l => (l.Source, l.Name)).ToList());
             foreach (var (source, listName) in picked)
                 if (FilterLists.Cached(source) is { } text)
-                    next[source] = await Task.Run(() => { var r = new Rules(); r.Add(text, listName); return r; });
+                    next[source] = await Task.Run(() => { var r = new Rules(); AddList(r, text, listName); return r; });
             categoryRules = next;
             server.Cache?.Clear();
+            // the lists' text read for these is garbage now: given back to the system, as after a rebuild
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         }
         finally { categoryGate.Release(); }
     }
@@ -1020,6 +1027,20 @@ public sealed class DnsFilter(Store store) : BackgroundService
 
     // ---------------- lists and rules ----------------
 
+    /// <summary>
+    /// A list's text into the rules, then collected at once: a list's text is twice its file's size in memory, and
+    /// left for the collector's own time every list's would be held together at the peak of a rebuild (a few hundred
+    /// MB with big lists, which a Raspberry Pi with 512 MB doesn't have to spare). Null when there is no text.
+    /// </summary>
+    static (int, int)? AddList(Rules rules, string? text, string name)
+    {
+        if (text is null) return null;
+        var counts = rules.Add(text, name);
+        text = null;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+        return counts;
+    }
+
     /// <summary>The rules built again from the lists' copies and the custom rules, away from the requests; swapped in when ready.</summary>
     public async Task Rebuild()
     {
@@ -1029,7 +1050,7 @@ public sealed class DnsFilter(Store store) : BackgroundService
         var (rules, counts) = await Task.Run(() =>
         {
             var r = new Rules();
-            var c = lists.Select(l => FilterLists.Cached(l.Source) is { } text ? r.Add(text, l.Name) : ((int, int)?)null).ToList();
+            var c = lists.Select(l => AddList(r, FilterLists.Cached(l.Source), l.Name)).ToList();
             r.Add(plain, "Custom rules");
             return (r, c);
         });

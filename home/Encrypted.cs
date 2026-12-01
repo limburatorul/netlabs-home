@@ -37,7 +37,7 @@ public sealed class AwayDevice
 /// from home that carry a token. Started and stopped as the settings change; a certificate that doesn't read, or a
 /// port that is taken, is reported and leaves the rest of Net Labs Home running.
 /// </summary>
-public sealed class EncryptedDns(Store store, DnsFilter dns) : IDisposable
+public sealed class EncryptedDns(Store store, DnsFilter dns, BlockPage page) : IDisposable
 {
     readonly Lock gate = new();
     CancellationTokenSource? stop;
@@ -89,6 +89,7 @@ public sealed class EncryptedDns(Store store, DnsFilter dns) : IDisposable
         {
             Close();
             var s = store.Read(c => c.Encrypted);
+            page.Apply();   // the page for blocked names gives 443 to DNS over HTTPS, or takes it back
             if (!s.Enabled) { Error = null; return; }
             try
             {
@@ -110,9 +111,11 @@ public sealed class EncryptedDns(Store store, DnsFilter dns) : IDisposable
                 b.WebHost.ConfigureKestrel(k =>
                 {
                     k.Limits.MaxRequestBodySize = ushort.MaxValue;
-                    k.ListenAnyIP(s.HttpsPort, l => l.UseHttps(new HttpsConnectionAdapterOptions { ServerCertificate = leaf, ServerCertificateChain = chain }));
+                    // on 443, the names that aren't this server's get the page for blocked names, with a certificate of their own
+                    k.ListenAnyIP(s.HttpsPort, l => l.UseHttps(page.Tls(leaf, chain)));
                 });
                 https = b.Build();
+                https.Use(page.Gate(leaf));
                 https.Map("/dns-query/{token?}", OverHttps);
                 https.StartAsync().GetAwaiter().GetResult();
 

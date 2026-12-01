@@ -51,8 +51,9 @@ builder.WebHost.UseKestrelHttpsConfiguration();
 builder.WebHost.ConfigureKestrel(k =>
 {
     k.ListenAnyIP(store.WebPort);
+    // on 443, the names that aren't this server's get the page for blocked names, with a certificate of their own
     if (pageCertificate is not null)
-        k.ListenAnyIP(store.Config.HttpsPort, l => l.UseHttps(new Microsoft.AspNetCore.Server.Kestrel.Https.HttpsConnectionAdapterOptions { ServerCertificate = pageCertificate, ServerCertificateChain = pageChain }));
+        k.ListenAnyIP(store.Config.HttpsPort, l => l.UseHttps(k.ApplicationServices.GetRequiredService<BlockPage>().Tls(pageCertificate, pageChain)));
 });
 builder.Services.AddRateLimiter(o =>
 {
@@ -68,9 +69,12 @@ builder.Services.AddSingleton<DnsFilter>();
 builder.Services.AddSingleton<EncryptedDns>();
 builder.Services.AddSingleton<Dhcp>();
 builder.Services.AddSingleton<Acme>();
+builder.Services.AddSingleton<BlockPage>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DnsFilter>());
 var app = builder.Build();
 var dns = app.Services.GetRequiredService<DnsFilter>();
+var page = app.Services.GetRequiredService<BlockPage>();
+page.Held = [store.WebPort, pageCertificate is not null ? store.Config.HttpsPort : 0];
 var encrypted = app.Services.GetRequiredService<EncryptedDns>();
 var dhcp = app.Services.GetRequiredService<Dhcp>();
 var acme = app.Services.GetRequiredService<Acme>();
@@ -92,6 +96,8 @@ app.Lifetime.ApplicationStarted.Register(() =>
     _ = dhcp.Apply();
 });
 
+// When the interface's own port is 80 or 443: Let's Encrypt's check, and the page for the names blocked (it checks the network itself).
+app.Use(page.Gate(pageCertificate));
 // Every request: only the home network, and the headers that keep the page from being framed or sniffed.
 app.Use(async (ctx, next) =>
 {
@@ -248,6 +254,7 @@ api.MapGet("/status", () => Results.Ok(new
         cache = dns.Server.Cache is { } c ? new { entries = c.Count, hits = c.Hits, misses = c.Misses } : null,
         logDays = store.Read(c => c.LogDays),
         recursiveProblem = Recursive.Problem,
+        page = page.State,
     },
 }));
 
@@ -391,25 +398,28 @@ api.MapGet("/ask", (HttpContext ctx) =>
     lock (requests) asked = requests.Where(r => r.Address == who.ToString()).Select(r => r.Name).ToList();
     return Results.Ok(new { device = dns.NameOf(who.ToString()) ?? who.ToString(), blocked = BlockedFor(who).Select(e => new { name = e.Name, reason = e.BlockedBy, asked = asked.Contains(e.Name) }) });
 });
-api.MapPost("/ask", (HttpContext ctx, AskRequest r) =>
+// The request itself, from /ask and from the page for blocked names (which adds a note of up to 200 characters).
+IResult AskFor(IPAddress who, string? name, string? note)
 {
-    var who = Caller(ctx);
-    if (BlockedFor(who).FirstOrDefault(e => e.Name == r.Name) is not { } entry) return Results.BadRequest(new { error = "That name wasn't blocked for this device in the last half hour." });
+    if (BlockedFor(who).FirstOrDefault(e => e.Name == name) is not { } entry) return Results.BadRequest(new { error = "That name wasn't blocked for this device in the last half hour." });
+    note = string.Concat((note ?? "").Trim().Take(200).Select(c => char.IsControl(c) ? ' ' : c));
     UnblockRequest? made = null;
     lock (requests)
     {
         if (requests.Any(q => q.Address == who.ToString() && q.Name == entry.Name)) return Results.Ok(new { ok = true });
         if (requests.Count >= 100) requests.RemoveAt(0);
-        requests.Add(made = new(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6)), DateTime.Now, who.ToString(), entry.Name, entry.BlockedBy ?? ""));
+        requests.Add(made = new(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6)), DateTime.Now, who.ToString(), entry.Name, entry.BlockedBy ?? "", note.Length > 0 ? note : null));
     }
     if (store.Read(c => c.Notify.Requests && c.Notify.Any))
-        _ = dns.Notifier.Send("Net Labs Home: a request", $"{dns.NameOf(made.Address) ?? made.Address} asks for {made.Name} ({made.Reason}). Answer on the Dashboard.");
+        _ = dns.Notifier.Send("Net Labs Home: a request", $"{dns.NameOf(made.Address) ?? made.Address} asks for {made.Name} ({made.Reason}).{(made.Note is { } n ? $" \"{n}\"" : "")} Answer on the Dashboard.");
     return Results.Ok(new { ok = true });
-}).RequireRateLimiting("tries");
+}
+api.MapPost("/ask", (HttpContext ctx, AskRequest r) => AskFor(Caller(ctx), r.Name, r.Note)).RequireRateLimiting("tries");
+page.Ask = AskFor;
 api.MapGet("/requests", () =>
 {
     lock (requests) return Results.Ok(requests.Select(r => new { id = r.Id, time = r.Time, address = r.Address, device = dns.NameOf(r.Address), name = r.Name, reason = r.Reason,
-        opens = Opens(r.Reason) }).ToList());
+        note = r.Note, opens = Opens(r.Reason) }).ToList());
 });
 // Yes: what a policy blocks (a service, a category, a limit, the hours) is lifted for that device's profile for half
 // an hour; what a list or a protection blocks gets an allow rule, for every device.
@@ -772,7 +782,7 @@ record DeviceName(string? Address, string? Name);
 record PauseRequest(int? Minutes);
 record LogDaysRequest(int Days);
 record PolicyRequest(string? Profile, Policy? Policy);
-record AskRequest(string? Name);
+record AskRequest(string? Name, string? Note);
 record ListScope(string Source, bool ProfilesOnly);
 record AccessRequest(string? Allowed, string? Blocked, int StatsDays, bool Anonymize, int HttpsPort);
 record NotifyRequest(string? Webhook, string? SmtpHost, int? SmtpPort, string? SmtpUser, string? SmtpPassword, string? From, string? To, bool NewDevices, bool Requests, bool Digest, string? Quarantine);

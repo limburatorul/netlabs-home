@@ -13,7 +13,7 @@ public sealed class DnsOptions
     public bool ServeStale { get; set; }
     /// <summary>Servers asked only when no upstream answers, in order.</summary>
     public List<string> Fallback { get; set; } = [];
-    /// <summary>A blocked name is answered 0 with 0.0.0.0 and ::, 1 with "no such name", 2 with "refused".</summary>
+    /// <summary>A blocked name is answered 0 with 0.0.0.0 and ::, 1 with "no such name", 2 with "refused", 3 with this server's address, where a page says why (BlockPage).</summary>
     public int BlockMode { get; set; }
     /// <summary>An answer that points a public name at an address of the home network is blocked (DNS rebinding).</summary>
     public bool Rebinding { get; set; }
