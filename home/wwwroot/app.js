@@ -260,6 +260,7 @@ function showSystem(s) {
   row('sys-temp', x?.temperature != null ? `${x.temperature.toFixed(0)} °C` : null, x?.temperature >= 70);
   const up = x?.uptime, d = Math.floor(up / 86400), h = Math.floor(up % 86400 / 3600), m = Math.floor(up % 3600 / 60);
   row('sys-up', up != null ? (d ? t('{0} d {1} h', d, h) : h ? t('{0} h {1} min', h, m) : t('{0} min', m)) : null);
+  $('sys-version').textContent = s.version;   // on every page: whether an update went in is seen at a glance
 }
 
 // Every 5 seconds, as Pi-hole does: the dashboard when it is open (its numbers, lists and chart), else only the
