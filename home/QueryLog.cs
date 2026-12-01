@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using NetLabs;
@@ -65,23 +66,53 @@ public sealed class QueryLog
     }
 
     /// <summary>
-    /// The lines older than <paramref name="before"/>, newest first, from the files on disk.
-    /// ponytail: a whole day's file is read at a time (a few MB at home); an index when searches over a month get slow
+    /// The lines older than <paramref name="before"/>, newest first, from the files on disk, each file read from its end
+    /// as far as the page needs: a month's search never holds a day's file whole (tens of MB as text).
+    /// ponytail: a search reads every day kept; an index when searches over a month get slow
     /// </summary>
     public static IEnumerable<Line> Older(DateTime before)
     {
         for (var day = before.Date; Days > 0 && day >= DateTime.Today.AddDays(-Days); day = day.AddDays(-1))
         {
-            string path = PathFor(day);
-            if (!File.Exists(path)) continue;
-            string[] text;
-            try { text = File.ReadAllLines(path); } catch (IOException) { continue; }
-            for (int i = text.Length - 1; i >= 0; i--)
+            FileStream file;
+            // today's is written to meanwhile: shared for writing
+            try { file = new FileStream(PathFor(day), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+            catch (IOException) { continue; }   // none that day, or not readable now
+            foreach (string text in LinesFromEnd(file))
             {
                 Line? line;
-                try { line = JsonSerializer.Deserialize<Line>(text[i]); } catch (JsonException) { continue; }   // a line cut by a power cut
+                try { line = JsonSerializer.Deserialize<Line>(text); } catch (JsonException) { continue; }   // a line cut by a power cut
                 if (line is not null && line.t < before) yield return line;
             }
+        }
+    }
+
+    /// <summary>A file's lines, the last first, read from its end 64 KB at a time; the file is closed at the end.</summary>
+    static IEnumerable<string> LinesFromEnd(FileStream file)
+    {
+        using (file)
+        {
+            var block = new byte[64 * 1024];
+            byte[] rest = [];   // the end of the line that starts in an earlier block
+            for (long end = file.Length; end > 0;)
+            {
+                int n = (int)Math.Min(block.Length, end);
+                end -= n;
+                file.Position = end;
+                file.ReadExactly(block, 0, n);
+                var chunk = new byte[n + rest.Length];
+                Buffer.BlockCopy(block, 0, chunk, 0, n);
+                Buffer.BlockCopy(rest, 0, chunk, n, rest.Length);
+                int stop = chunk.Length;
+                for (int i = chunk.Length - 1; i >= 0; i--)
+                    if (chunk[i] == (byte)'\n')
+                    {
+                        if (stop > i + 1) yield return Encoding.UTF8.GetString(chunk, i + 1, stop - i - 1);
+                        stop = i;
+                    }
+                rest = chunk[..stop];
+            }
+            if (rest.Length > 0) yield return Encoding.UTF8.GetString(rest);
         }
     }
 }

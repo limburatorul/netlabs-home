@@ -11,11 +11,12 @@ using NetLabsHome;
 
 // Net Labs Home: the web interface and its API, on one port (3000 unless set), for the home network only.
 // --version prints the version; --selftest checks the logic that needs no network; --health asks the running server whether its page and its DNS answer (the Docker
-// image has no shell).
+// image has no shell); "up" updates to the newest version, the way this copy was installed (Up.cs).
 Upstream.Recursor = Recursive.Ask;   // "recursive" is an upstream server here
 string version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
 if (args.Contains("--version")) { Console.WriteLine(version); return 0; }
 if (args.Contains("--selftest")) return SelfTest.Run();
+if (args is ["up", ..]) return Up.Run(version);
 
 var store = Store.Load();
 if (args.Contains("--health"))
@@ -254,7 +255,9 @@ api.MapGet("/status", () => Results.Ok(new
     version,
     system = SystemNow(),
     latest = dns.Latest,
-    docker = Environment.GetEnvironmentVariable("NETLABS_HOME_BIND") == "any",
+    docker = Up.Docker,
+    // how this copy is updated, for the notice of a newer version: the kind and, where there is one, the command
+    update = new { kind = Up.How.Kind, command = Up.How.Command },
     started,
     dns = new
     {

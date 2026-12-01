@@ -9,7 +9,6 @@
  "; requests show on the Dashboard.": "。リクエストはダッシュボードに表示されます。",
  ": all but A)": ": A 以外のすべて)",
  "! a note": "! メモ",
- "· {0} is out: {1}": "· {0} は対象外: {1}",
  "· now in {0}": "· 現在: {0}",
  "(a second Net Labs Home, for when this one is down; empty: none)": "(この Net Labs Home が停止したときのための 2 台目の Net Labs Home。空欄: なし)",
  "(addresses or ranges, one per line)": "(アドレスまたは範囲、1 行に 1 つ)",
@@ -288,7 +287,6 @@
  "iPhone, iPad, Mac: QR code": "iPhone、iPad、Mac: QR コード",
  "IPv6": "IPv6",
  "isn't. An encrypted server's own address is asked of Quad9 and Cloudflare.": "は暗号化されません。暗号化サーバー自体のアドレスは、Quad9 と Cloudflare に問い合わせます。",
- "it comes with the system's updates": "システムの更新と一緒に配信されます",
  "It reads the package list at protagonistlabs.app; nothing about this server is sent.": "protagonistlabs.app でパッケージ一覧を読み取ります。このサーバーに関する情報は送信されません。",
  "Its domains": "ドメイン",
  "Keep the dashboard's numbers": "ダッシュボードの数値を保持する",
@@ -403,7 +401,6 @@
  "Profile": "プロファイル",
  "Profile of {0}": "{0} のプロファイル",
  "Protections": "保護",
- "pull the image again": "イメージをもう一度 pull する",
  "Put the settings of {0} in place of these? The lists, rules, records, upstream servers and device names here are replaced.": "{0} の設定を、現在の設定の代わりに適用しますか? このサーバーのリスト、規則、レコード、上流サーバー、デバイス名は置き換えられます。",
  "Put them back": "元に戻す",
  "QR code of {0}": "{0} の QR コード",
@@ -705,5 +702,11 @@
  "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "このブラウザーと、サインイン中の他のすべてのブラウザーに適用されます。「常に」は、サインアウトするかパスワードが変わるまでサインインしたままにします。自分だけが使うデバイスでのみ選んでください。",
  "Claude, or another app that speaks MCP, reads and manages this filter at": "Claude など MCP に対応したアプリは、次のアドレスでこのフィルターを読み取り、管理できます:",
  "with a key as its bearer token. In Claude Code:": "(キーをベアラー トークンとして使用)。Claude Code では:",
- "the key": "キー"
+ "the key": "キー",
+ "{0} is available": "{0} が利用可能です",
+ "Net Labs Home {0} is available": "Net Labs Home {0} が利用可能です",
+ "This one is {0}. To update now, on the server (it also updates by itself once a day):": "このバージョンは {0} です。今すぐ更新するには、サーバーで次を実行します (1 日 1 回、自動でも更新されます):",
+ "This one is {0}. It comes with the system's updates, on the server:": "このバージョンは {0} です。システムの更新と一緒に入ります。サーバーで:",
+ "This one is {0}. On the Docker host, in the folder of compose.yaml:": "このバージョンは {0} です。Docker ホストの compose.yaml のフォルダーで:",
+ "This one is {0}. Get the new one from its page and install it over this one:": "このバージョンは {0} です。新しいバージョンをページから入手し、上書きインストールしてください:"
 }

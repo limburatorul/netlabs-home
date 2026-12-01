@@ -9,7 +9,6 @@
  "; requests show on the Dashboard.": "; le richieste compaiono nel Dashboard.",
  ": all but A)": ": tutti tranne A)",
  "! a note": "! una nota",
- "· {0} is out: {1}": "· è uscita la {0}: {1}",
  "· now in {0}": "· ora in {0}",
  "(a second Net Labs Home, for when this one is down; empty: none)": "(un secondo Net Labs Home, per quando questo non funziona; vuoto: nessuno)",
  "(addresses or ranges, one per line)": "(indirizzi o intervalli, uno per riga)",
@@ -288,7 +287,6 @@
  "iPhone, iPad, Mac: QR code": "iPhone, iPad, Mac: codice QR",
  "IPv6": "IPv6",
  "isn't. An encrypted server's own address is asked of Quad9 and Cloudflare.": "non lo è. L'indirizzo di un server crittografato viene chiesto a Quad9 e Cloudflare.",
- "it comes with the system's updates": "arriva con gli aggiornamenti del sistema",
  "It reads the package list at protagonistlabs.app; nothing about this server is sent.": "Legge l'elenco dei pacchetti su protagonistlabs.app; non viene inviato nulla di questo server.",
  "Its domains": "I suoi domini",
  "Keep the dashboard's numbers": "Mantieni i numeri del dashboard",
@@ -403,7 +401,6 @@
  "Profile": "Profilo",
  "Profile of {0}": "Profilo di {0}",
  "Protections": "Protezioni",
- "pull the image again": "scarica di nuovo l'immagine",
  "Put the settings of {0} in place of these? The lists, rules, records, upstream servers and device names here are replaced.": "Sostituire queste impostazioni con quelle di {0}? Gli elenchi, le regole, i record, i server upstream e i nomi dei dispositivi presenti vengono sostituiti.",
  "Put them back": "Rimettili",
  "QR code of {0}": "Codice QR di {0}",
@@ -705,5 +702,11 @@
  "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "Per questo browser e per ogni altro connesso. «Sempre» mantiene il browser connesso finché non esce o la password cambia: sceglilo solo su dispositivi soltanto tuoi.",
  "Claude, or another app that speaks MCP, reads and manages this filter at": "Claude, o un’altra app che parla MCP, legge e gestisce questo filtro all’indirizzo",
  "with a key as its bearer token. In Claude Code:": "con una chiave come token di accesso. In Claude Code:",
- "the key": "la chiave"
+ "the key": "la chiave",
+ "{0} is available": "{0} è disponibile",
+ "Net Labs Home {0} is available": "Net Labs Home {0} è disponibile",
+ "This one is {0}. To update now, on the server (it also updates by itself once a day):": "Questa è la {0}. Per aggiornare ora, sul server (si aggiorna anche da sola una volta al giorno):",
+ "This one is {0}. It comes with the system's updates, on the server:": "Questa è la {0}. Arriva con gli aggiornamenti del sistema, sul server:",
+ "This one is {0}. On the Docker host, in the folder of compose.yaml:": "Questa è la {0}. Sull’host Docker, nella cartella di compose.yaml:",
+ "This one is {0}. Get the new one from its page and install it over this one:": "Questa è la {0}. Scarica la nuova dalla sua pagina e installala sopra questa:"
 }

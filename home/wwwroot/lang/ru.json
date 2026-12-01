@@ -9,7 +9,6 @@
  "; requests show on the Dashboard.": "; запросы видны на панели.",
  ": all but A)": ": все, кроме A)",
  "! a note": "! заметка",
- "· {0} is out: {1}": "· {0} не отвечает: {1}",
  "· now in {0}": "· сейчас: {0}",
  "(a second Net Labs Home, for when this one is down; empty: none)": "(второй Net Labs Home на случай, когда этот не работает; пусто: нет)",
  "(addresses or ranges, one per line)": "(адреса или диапазоны, по одному в строке)",
@@ -288,7 +287,6 @@
  "iPhone, iPad, Mac: QR code": "iPhone, iPad, Mac: QR-код",
  "IPv6": "IPv6",
  "isn't. An encrypted server's own address is asked of Quad9 and Cloudflare.": "нет. Адрес самого зашифрованного сервера запрашивается у Quad9 и Cloudflare.",
- "it comes with the system's updates": "приходит с обновлениями системы",
  "It reads the package list at protagonistlabs.app; nothing about this server is sent.": "Читает список пакетов на protagonistlabs.app; ничего об этом сервере не отправляется.",
  "Its domains": "Его домены",
  "Keep the dashboard's numbers": "Хранить числа панели",
@@ -403,7 +401,6 @@
  "Profile": "Профиль",
  "Profile of {0}": "Профиль {0}",
  "Protections": "Защита",
- "pull the image again": "загрузите образ заново",
  "Put the settings of {0} in place of these? The lists, rules, records, upstream servers and device names here are replaced.": "Заменить эти параметры параметрами {0}? Списки, правила, записи, вышестоящие серверы и имена устройств здесь будут заменены.",
  "Put them back": "Вернуть",
  "QR code of {0}": "QR-код {0}",
@@ -705,5 +702,11 @@
  "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "Для этого браузера и всех остальных, где выполнен вход. «Всегда» сохраняет вход, пока браузер не выйдет или не сменится пароль: выбирайте только на устройствах, которыми пользуетесь только вы.",
  "Claude, or another app that speaks MCP, reads and manages this filter at": "Claude или другое приложение с поддержкой MCP читает этот фильтр и управляет им по адресу",
  "with a key as its bearer token. In Claude Code:": "с ключом в качестве токена носителя. В Claude Code:",
- "the key": "ключ"
+ "the key": "ключ",
+ "{0} is available": "доступна версия {0}",
+ "Net Labs Home {0} is available": "Доступна версия Net Labs Home {0}",
+ "This one is {0}. To update now, on the server (it also updates by itself once a day):": "Эта версия — {0}. Чтобы обновить сейчас, на сервере (она также обновляется сама раз в день):",
+ "This one is {0}. It comes with the system's updates, on the server:": "Эта версия — {0}. Новая приходит с обновлениями системы, на сервере:",
+ "This one is {0}. On the Docker host, in the folder of compose.yaml:": "Эта версия — {0}. На хосте Docker, в папке с compose.yaml:",
+ "This one is {0}. Get the new one from its page and install it over this one:": "Эта версия — {0}. Скачайте новую с её страницы и установите поверх этой:"
 }

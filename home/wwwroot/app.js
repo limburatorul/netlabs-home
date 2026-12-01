@@ -162,7 +162,20 @@ async function loadDashboard() {
     return li;
   }));
   showSystem(s);
-  say('version', s.version + (s.latest ? t(' · {0} is out: {1}', s.latest, s.docker ? t('pull the image again') : t("it comes with the system's updates")) : ''));
+  say('version', s.version + (s.latest ? ' · ' + t('{0} is available', s.latest) : ''));
+  // A newer version: said at the top, with the command that updates this copy, by how it was installed.
+  $('update-card').hidden = !s.latest;
+  if (s.latest) {
+    say('update-title', t('Net Labs Home {0} is available', s.latest));
+    const kind = s.update.kind;
+    say('update-how', kind === 'package' ? t('This one is {0}. To update now, on the server (it also updates by itself once a day):', s.version)
+      : kind === 'arch' ? t("This one is {0}. It comes with the system's updates, on the server:", s.version)
+      : kind === 'docker' ? t('This one is {0}. On the Docker host, in the folder of compose.yaml:', s.version)
+      : t('This one is {0}. Get the new one from its page and install it over this one:', s.version));
+    say('update-command', s.update.command || '');
+    $('update-command').hidden = !s.update.command;
+    $('update-page').hidden = !!s.update.command;
+  }
   say('since', new Date(s.started).toLocaleString(document.documentElement.lang));
   say('upstream', s.dns.upstreams.map(u => u.down ? t('{0} (not answering)', u.address) : u.address).join(', '));
   const c = s.dns.cache, asked = c ? c.hits + c.misses : 0;

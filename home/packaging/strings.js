@@ -8,7 +8,8 @@ const fs = require('fs'), path = require('path');
 const www = path.join(__dirname, '..', 'wwwroot'), home = path.join(__dirname, '..');
 const keys = new Set();
 // not a {{value}} the server puts in the page for blocked names: that page's script says those sentences through t()
-const add = s => { s = s.replace(/\s+/g, ' ').trim(); if (/[A-Za-z]{2}/.test(s) && !/^(https?:|\/|#|\.)/.test(s) && !s.includes('{{')) keys.add(s); };
+// nor a command shown to be copied (claude mcp add --transport…): its words are the same in every language
+const add = s => { s = s.replace(/\s+/g, ' ').trim(); if (/[A-Za-z]{2}/.test(s) && !/^(https?:|\/|#|\.)/.test(s) && !/ --\w/.test(s) && !s.includes('{{')) keys.add(s); };
 const decode = s => s.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
 
 // the pages: every text between tags, and the attributes the page translates
@@ -29,7 +30,8 @@ for (const script of ['app.js', 'ask.js', 'blocked.js']) {
   for (const m of js.matchAll(new RegExp(literal, 'g'))) { const s = unescape(m[1] ?? m[2] ?? ''); if (/^[A-Z][a-z]*\S*(?: \S+)+/.test(s) && !/[=<>{}]|\$\{/.test(s)) add(s); }
 }
 // the server: messages without values in them (not $"…"), as the page shows them through t()
-for (const file of fs.readdirSync(home).filter(f => f.endsWith('.cs'))) {
+// (not Mcp.cs and Up.cs: they speak to a model and to a terminal, in English)
+for (const file of fs.readdirSync(home).filter(f => f.endsWith('.cs') && f !== 'Mcp.cs' && f !== 'Up.cs')) {
   const cs = fs.readFileSync(path.join(home, file), 'utf8').split('\n').filter(l => !/Console\.Write|^\s*\/\/|\/\/\/|LogicalName/.test(l)).join('\n');
   for (const m of cs.matchAll(/(?<![$@\w])"((?:[^"\\]|\\.)*)"/g)) {
     const s = m[1].replace(/\\"/g, '"');

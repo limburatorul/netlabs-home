@@ -164,6 +164,7 @@ esac
 say "  Repository:  $LIST"
 if systemctl is-enabled --quiet netlabs-home-update.timer 2>/dev/null; then
     say "  Updates:     by itself, once a day (to stop: sudo systemctl disable --now netlabs-home-update.timer)"
+    say "               or now, any time: sudo netlabs-home up"
 else
     say "  Updates:     with the system's own ($([ "$FAMILY" = arch ] && echo 'pacman -Syu' || echo 'apt upgrade / dnf upgrade'))"
 fi

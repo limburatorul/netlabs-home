@@ -9,7 +9,6 @@
  "; requests show on the Dashboard.": "; prośby pojawiają się w Panelu.",
  ": all but A)": ": wszystkie poza A)",
  "! a note": "! notatka",
- "· {0} is out: {1}": "· {0} nie działa: {1}",
  "· now in {0}": "· teraz w: {0}",
  "(a second Net Labs Home, for when this one is down; empty: none)": "(drugi Net Labs Home, na wypadek awarii tego; puste: brak)",
  "(addresses or ranges, one per line)": "(adresy lub zakresy, po jednym w wierszu)",
@@ -288,7 +287,6 @@
  "iPhone, iPad, Mac: QR code": "iPhone, iPad, Mac: kod QR",
  "IPv6": "IPv6",
  "isn't. An encrypted server's own address is asked of Quad9 and Cloudflare.": "nie jest. O adres samego szyfrowanego serwera pytane są Quad9 i Cloudflare.",
- "it comes with the system's updates": "przychodzi z aktualizacjami systemu",
  "It reads the package list at protagonistlabs.app; nothing about this server is sent.": "Czyta listę pakietów z protagonistlabs.app; nic o tym serwerze nie jest wysyłane.",
  "Its domains": "Jego domeny",
  "Keep the dashboard's numbers": "Zachowuj liczby panelu",
@@ -403,7 +401,6 @@
  "Profile": "Profil",
  "Profile of {0}": "Profil: {0}",
  "Protections": "Ochrona",
- "pull the image again": "pobierz obraz ponownie",
  "Put the settings of {0} in place of these? The lists, rules, records, upstream servers and device names here are replaced.": "Zastąpić te ustawienia ustawieniami z {0}? Listy, reguły, rekordy, serwery nadrzędne i nazwy urządzeń tutaj zostaną zastąpione.",
  "Put them back": "Przywróć je",
  "QR code of {0}": "Kod QR: {0}",
@@ -705,5 +702,11 @@
  "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "Dla tej przeglądarki i każdej innej zalogowanej. „Zawsze” utrzymuje zalogowanie, aż przeglądarka się wyloguje lub hasło się zmieni: wybieraj tylko na urządzeniach, których używasz tylko ty.",
  "Claude, or another app that speaks MCP, reads and manages this filter at": "Claude lub inna aplikacja obsługująca MCP odczytuje ten filtr i nim zarządza pod adresem",
  "with a key as its bearer token. In Claude Code:": "z kluczem jako tokenem okaziciela. W Claude Code:",
- "the key": "klucz"
+ "the key": "klucz",
+ "{0} is available": "dostępna jest wersja {0}",
+ "Net Labs Home {0} is available": "Dostępna jest wersja Net Labs Home {0}",
+ "This one is {0}. To update now, on the server (it also updates by itself once a day):": "Ta wersja to {0}. Aby zaktualizować teraz, na serwerze (aktualizuje się też sama raz dziennie):",
+ "This one is {0}. It comes with the system's updates, on the server:": "Ta wersja to {0}. Nowa przychodzi z aktualizacjami systemu, na serwerze:",
+ "This one is {0}. On the Docker host, in the folder of compose.yaml:": "Ta wersja to {0}. Na hoście Dockera, w folderze z compose.yaml:",
+ "This one is {0}. Get the new one from its page and install it over this one:": "Ta wersja to {0}. Pobierz nową z jej strony i zainstaluj ją na tej:"
 }

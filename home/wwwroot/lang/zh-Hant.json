@@ -9,7 +9,6 @@
  "; requests show on the Dashboard.": "；要求會顯示在儀表板上。",
  ": all but A)": "：除了 A 以外的全部）",
  "! a note": "！備註",
- "· {0} is out: {1}": "· {0} 已用完：{1}",
  "· now in {0}": "· 目前在 {0}",
  "(a second Net Labs Home, for when this one is down; empty: none)": "（第二台 Net Labs Home，在這一台停止運作時使用；空白：不使用）",
  "(addresses or ranges, one per line)": "（位址或範圍，每行一個）",
@@ -288,7 +287,6 @@
  "iPhone, iPad, Mac: QR code": "iPhone、iPad、Mac：QR 碼",
  "IPv6": "IPv6",
  "isn't. An encrypted server's own address is asked of Quad9 and Cloudflare.": "則不是。加密伺服器本身的位址會向 Quad9 和 Cloudflare 查詢。",
- "it comes with the system's updates": "它隨系統更新一起提供",
  "It reads the package list at protagonistlabs.app; nothing about this server is sent.": "它會讀取 protagonistlabs.app 上的套件清單；不會傳送任何關於此伺服器的資料。",
  "Its domains": "它的網域",
  "Keep the dashboard's numbers": "保留儀表板的數字",
@@ -403,7 +401,6 @@
  "Profile": "設定檔",
  "Profile of {0}": "{0} 的設定檔",
  "Protections": "保護",
- "pull the image again": "重新提取映像",
  "Put the settings of {0} in place of these? The lists, rules, records, upstream servers and device names here are replaced.": "要用 {0} 的設定取代這些設定嗎？此處的清單、規則、記錄、上游伺服器和裝置名稱都會被取代。",
  "Put them back": "還原",
  "QR code of {0}": "{0} 的 QR 碼",
@@ -705,5 +702,11 @@
  "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "適用於此瀏覽器以及所有其他已登入的瀏覽器。「始終」會保持登入，直到瀏覽器登出或密碼變更：只在僅你使用的裝置上選擇。",
  "Claude, or another app that speaks MCP, reads and manages this filter at": "Claude 或其他支援 MCP 的應用程式可在以下位址讀取和管理此篩選器：",
  "with a key as its bearer token. In Claude Code:": "（以金鑰作為持有人權杖）。在 Claude Code 中：",
- "the key": "金鑰"
+ "the key": "金鑰",
+ "{0} is available": "{0} 可用",
+ "Net Labs Home {0} is available": "Net Labs Home {0} 可用",
+ "This one is {0}. To update now, on the server (it also updates by itself once a day):": "目前版本為 {0}。若要立即更新，請在伺服器上執行（它也會每天自動更新一次）：",
+ "This one is {0}. It comes with the system's updates, on the server:": "目前版本為 {0}。新版本會隨系統更新一起安裝，請在伺服器上執行：",
+ "This one is {0}. On the Docker host, in the folder of compose.yaml:": "目前版本為 {0}。請在 Docker 主機上 compose.yaml 所在的資料夾中執行：",
+ "This one is {0}. Get the new one from its page and install it over this one:": "目前版本為 {0}。請從其頁面取得新版本，並覆蓋安裝："
 }

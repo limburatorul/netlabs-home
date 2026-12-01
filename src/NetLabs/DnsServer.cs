@@ -419,7 +419,7 @@ public static class FilterLists
     const long MaxSize = 64 * 1024 * 1024;
     static readonly string Folder = Path.Combine(Settings.Folder, "lists");
 
-    static string CachePath(string source) =>
+    internal static string CachePath(string source) =>
         Path.Combine(Folder, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)))[..16] + ".txt");
 
     /// <summary>An http(s) address or a file on this computer; anything else is refused.</summary>
@@ -524,17 +524,23 @@ public static class FilterLists
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>Downloads (or reads) the list and keeps a copy. Throws with the reason when it can't.</summary>
+    /// <summary>
+    /// Downloads (or reads) the list and keeps a copy, its bytes as they came: never the list as text, twice its size,
+    /// four lists at a time at the peak of a refresh. Returns its beginning, where its title is (<see cref="NameFor"/>).
+    /// Throws with the reason when it can't.
+    /// </summary>
     public static async Task<string> Fetch(string source)
     {
         if (!IsValidSource(source)) throw new ArgumentException("A list is an http(s) address or a file path.");
         var uri = new Uri(source);
-        string text;
+        byte[] bytes;
+        int length;
         if (uri.IsFile)
         {
             // A list file of the user's is read with the user's rights: a file of Windows' they may not read stays unread.
-            text = await Task.Run(() => UserFile.AsUser(() => new FileInfo(uri.LocalPath).Length > MaxSize
-                ? throw new InvalidDataException("The list is over 64 MB.") : File.ReadAllText(uri.LocalPath)));
+            bytes = await Task.Run(() => UserFile.AsUser(() => new FileInfo(uri.LocalPath).Length > MaxSize
+                ? throw new InvalidDataException("The list is over 64 MB.") : File.ReadAllBytes(uri.LocalPath)));
+            length = bytes.Length;
         }
         else
         {
@@ -542,17 +548,18 @@ public static class FilterLists
             r.EnsureSuccessStatusCode();
             if (r.Content.Headers.ContentLength > MaxSize) throw new InvalidDataException("The list is over 64 MB.");
             using var body = await r.Content.ReadAsStreamAsync();
-            var buffer = new MemoryStream();
+            // the size it says, so the buffer isn't grown (and copied) by doubling on the way
+            var buffer = new MemoryStream((int)(r.Content.Headers.ContentLength ?? 0));
             var chunk = new byte[81920];
             for (int n; (n = await body.ReadAsync(chunk)) > 0;)
             {
                 buffer.Write(chunk, 0, n);
                 if (buffer.Length > MaxSize) throw new InvalidDataException("The list is over 64 MB.");
             }
-            text = Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+            (bytes, length) = (buffer.GetBuffer(), (int)buffer.Length);
         }
-        await Task.Run(() => UserFile.Write(CachePath(source), text));
-        return text;
+        await Task.Run(() => UserFile.Write(CachePath(source), bytes, length));
+        return Encoding.UTF8.GetString(bytes, 0, Math.Min(length, 8192));
     }
 
     /// <summary>The kept copy of a list taken out; one that can't be deleted now (open elsewhere) stays, and nothing reads it.</summary>

@@ -84,6 +84,9 @@ public static class Recursive
                 if (glue.Length == 0) return (-1, [], []);
             }
             uint ttl = Math.Min(ns.Min(r => r.Ttl), 86_400);
+            // every zone ever visited would stay otherwise (tens of thousands in a few months): the expired ones go
+            if (zones.Count > 5000)
+                foreach (var (key, kept) in zones) if (kept.Until < DateTime.UtcNow) zones.TryRemove(key, out _);
             zones[cut] = (glue, DateTime.UtcNow.AddSeconds(Math.Max(ttl, 60)));
             (zone, servers) = (cut, glue);
         }

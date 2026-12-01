@@ -190,6 +190,8 @@ input.switch:checked::before { transform: translateX(16px); }
 .key-new { margin-top: 12px; padding: 12px 14px; border-radius: 16px; background: var(--well); border: 1px solid var(--hairline); }
 .key-new p { margin: 0 0 6px; }
 .key-new code { word-break: break-all; user-select: all; }
+/* the command that updates this copy: one click takes all of it */
+#update-command { font-size: 14px; user-select: all; overflow-wrap: anywhere; }
 label.inline { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 400; color: var(--text2); }
 .filters select, .lift select, .table select, #away-form select, .check-row select, label.inline select { width: auto; margin: 0; padding: 8px 14px; border-radius: 980px; }
 
@@ -238,7 +240,8 @@ label.inline { display: flex; align-items: center; gap: 8px; margin: 0; font-wei
 }
 .chart-axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--text2); margin-top: 8px; }
 /* AdGuard Home's way: the name and the count on a line, and under them a thin bar of the full colour on a faint track */
-.bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+/* minmax(0, 1fr): a long name ends in an ellipsis inside the card; a bare 1fr is as wide as the longest name, out past it */
+.bars { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .bars li { position: relative; display: flex; justify-content: space-between; gap: 12px; padding: 5px 2px 11px; }
 .bars li::before, .bars li::after { content: ""; position: absolute; left: 2px; bottom: 3px; height: 4px; border-radius: 2px; }
 .bars li::before { right: 2px; background: var(--well2); }

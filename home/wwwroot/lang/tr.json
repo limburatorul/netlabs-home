@@ -9,7 +9,6 @@
  "; requests show on the Dashboard.": "; istekler Gösterge panelinde görünür.",
  ": all but A)": ": A dışındakilerin hepsi)",
  "! a note": "! bir not",
- "· {0} is out: {1}": "· {0} çıktı: {1}",
  "· now in {0}": "· şimdi {0} içinde",
  "(a second Net Labs Home, for when this one is down; empty: none)": "(ikinci bir Net Labs Home; bu çalışmadığında devreye girer; boş: yok)",
  "(addresses or ranges, one per line)": "(adresler veya aralıklar, her satıra bir tane)",
@@ -288,7 +287,6 @@
  "iPhone, iPad, Mac: QR code": "iPhone, iPad, Mac: QR kodu",
  "IPv6": "IPv6",
  "isn't. An encrypted server's own address is asked of Quad9 and Cloudflare.": "şifreli değildir. Şifreli bir sunucunun kendi adresi Quad9 ve Cloudflare'e sorulur.",
- "it comes with the system's updates": "sistem güncelleştirmeleriyle gelir",
  "It reads the package list at protagonistlabs.app; nothing about this server is sent.": "Paket listesini protagonistlabs.app adresinden okur; bu sunucu hakkında hiçbir şey gönderilmez.",
  "Its domains": "Alan adları",
  "Keep the dashboard's numbers": "Gösterge panelinin sayılarını sakla",
@@ -403,7 +401,6 @@
  "Profile": "Profil",
  "Profile of {0}": "{0} profili",
  "Protections": "Korumalar",
- "pull the image again": "imajı yeniden çekin",
  "Put the settings of {0} in place of these? The lists, rules, records, upstream servers and device names here are replaced.": "{0} ayarları bunların yerine konsun mu? Buradaki listeler, kurallar, kayıtlar, üst akış sunucuları ve cihaz adları değiştirilir.",
  "Put them back": "Geri koy",
  "QR code of {0}": "{0} QR kodu",
@@ -705,5 +702,11 @@
  "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "Bu tarayıcı ve oturum açmış diğer tüm tarayıcılar için. “Her zaman”, tarayıcı oturumu kapatana veya parola değişene kadar oturumu açık tutar: yalnızca size ait cihazlarda seçin.",
  "Claude, or another app that speaks MCP, reads and manages this filter at": "Claude veya MCP konuşan başka bir uygulama bu filtreyi şu adreste okur ve yönetir:",
  "with a key as its bearer token. In Claude Code:": "(taşıyıcı belirteç olarak bir anahtarla). Claude Code’da:",
- "the key": "anahtar"
+ "the key": "anahtar",
+ "{0} is available": "{0} kullanılabilir",
+ "Net Labs Home {0} is available": "Net Labs Home {0} kullanılabilir",
+ "This one is {0}. To update now, on the server (it also updates by itself once a day):": "Bu sürüm {0}. Şimdi güncellemek için sunucuda (günde bir kez kendiliğinden de güncellenir):",
+ "This one is {0}. It comes with the system's updates, on the server:": "Bu sürüm {0}. Yenisi sistem güncellemeleriyle gelir, sunucuda:",
+ "This one is {0}. On the Docker host, in the folder of compose.yaml:": "Bu sürüm {0}. Docker ana makinesinde, compose.yaml klasöründe:",
+ "This one is {0}. Get the new one from its page and install it over this one:": "Bu sürüm {0}. Yenisini sayfasından alın ve bunun üzerine kurun:"
 }

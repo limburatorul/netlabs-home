@@ -17,13 +17,28 @@
          a filter that sits there for weeks wants a small, steady footprint more than the last bit of speed -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <TieredPGO>false</TieredPGO>
-    <!-- the single-file bundle compressed: about half the size on disk, a little slower to start -->
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- The single-file bundle NOT compressed: a compressed one unpacks every assembly it loads into the process's own
+         memory, and the code in them into memory mapped twice for W^X; uncompressed, they are read from the file, pages
+         the system shares and drops when it needs the room. Measured on the Ubuntu VM with 860k rules: 153 MB → 120 MB
+         at the start, 134 MB → 54 MB of memory only the process holds. Twice the size on disk (100 MB); the packages
+         are compressed anyway, so the downloads stay the size they were. -->
+    <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
+    <!-- Published trimmed: the parts of .NET nothing here calls are left out (100 MB → 34 MB on disk), and with them
+         .NET's precompiled code, most of what a running copy keeps mapped from its file. Measured on the Ubuntu VM with
+         860k rules: 108 MB → 83 MB at the start; it starts 0.6 s slower (its code is compiled as it runs).
+         "partial" trims .NET's own assemblies only: this one stays whole, so the JSON read and written by reflection
+         (the settings, the numbers, the API's answers) finds every type and property of ours; that is also why the
+         trim analyzer's warnings about those calls are off. -->
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
     <!-- the interface is served from inside the binary (Program.cs), not by the web SDK's static assets -->
     <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
     <!-- the builds and the packaging scripts live beside the project: not part of it -->
     <DefaultItemExcludes>$(DefaultItemExcludes);dist/**;packaging/**</DefaultItemExcludes>
-    <Version>1.8.0</Version>
+    <Version>1.8.1</Version>
     <Product>Net Labs Home</Product>
     <Company>Protagonist Labs</Company>
     <Copyright>Copyright (c) 2026 Protagonist Labs</Copyright>

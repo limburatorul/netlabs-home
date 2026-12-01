@@ -29,7 +29,6 @@ public sealed class DnsFilter(Store store) : BackgroundService
     readonly ConcurrentDictionary<IPAddress, Device> devices = new();
     readonly SemaphoreSlim fetching = new(1, 1);
     readonly QueryLog queryLog = new();
-    int rebuilds;
     Rules built = new();
     volatile Dictionary<string, Record> records = [];
     volatile Policies policies = Policies.Of(store.Config);
@@ -91,10 +90,24 @@ public sealed class DnsFilter(Store store) : BackgroundService
             Listen();                                           // the server's addresses changed (DHCP, a new interface)
             ReadNeighbours();                                   // and its neighbours: a device's address is another's a day later
             if (tick % 5 == 0) { Stats.Save(); Extra.Save(); Usage.Save(); SaveKnown(); _ = Digest(); }
+            GiveBack();
             _ = Follow();
             if (tick % 3 == 0) AdvertiseIpv6();
             if (tick % 60 == 0) { _ = Refresh(onlyOld: true); _ = LoadCategories(); _ = CheckVersion(); }   // hourly: the lists a day old, as Net Labs does
         }
+    }
+
+    /// <summary>
+    /// The collector's free room given back to the system, when there are 8 MB or more of it: what it holds beyond
+    /// what was alive at its last collection, or what was made since. A burst of queries leaves it holding tens of MB
+    /// it no longer uses (115 MB for 48 alive, measured), and a filter at rest makes too little garbage to collect
+    /// that by itself. Looked at once a minute; a full collection takes about 10 ms with 700k rules.
+    /// </summary>
+    static void GiveBack()
+    {
+        var last = GC.GetGCMemoryInfo();
+        if (Math.Max(last.TotalCommittedBytes, GC.GetTotalMemory(false)) - last.HeapSizeBytes >= 8 << 20)
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
     }
 
     static async Task<bool> Wait(PeriodicTimer timer, CancellationToken stop)
@@ -524,7 +537,7 @@ public sealed class DnsFilter(Store store) : BackgroundService
     // ---------------- categories: a list for each kind of site, for the policies that block it ----------------
 
     volatile Dictionary<string, Rules> categoryRules = [];
-    readonly Dictionary<string, DateTime> categoryFetched = [];
+    readonly ConcurrentDictionary<string, DateTime> categoryFetched = new();
     readonly SemaphoreSlim categoryGate = new(1, 1);
 
     /// <summary>
@@ -545,11 +558,14 @@ public sealed class DnsFilter(Store store) : BackgroundService
     }
 
     /// <summary>
-    /// The lists of the categories some policy blocks: from their kept copies at once, downloaded when there is none
-    /// or it is a day old. One at a time; a list that can't be had now keeps its last copy.
+    /// The lists of the categories some policy blocks: from their kept copies at once. A list with no copy yet, or one
+    /// a day old, is downloaded behind and the rules built again when it is in: no pass waits for a download (a slow
+    /// server held every profile's lists back for up to a minute). One pass at a time; a list that can't be had now
+    /// keeps its last copy.
     /// </summary>
     async Task LoadCategories()
     {
+        var old = new List<Categories.Category>();
         await categoryGate.WaitAsync();
         try
         {
@@ -557,29 +573,43 @@ public sealed class DnsFilter(Store store) : BackgroundService
             var next = new Dictionary<string, Rules>();
             foreach (var category in Categories.All.Where(c => wanted.Contains(c.Id)))
             {
-                string? text = FilterLists.Cached(category.Source);
-                if (text is null || !categoryFetched.TryGetValue(category.Id, out var when) || DateTime.Now - when > TimeSpan.FromDays(1))
+                if (!categoryFetched.TryGetValue(category.Id, out var when) || DateTime.Now - when > TimeSpan.FromDays(1))
                 {
-                    try { text = await FilterLists.Fetch(category.Source); categoryFetched[category.Id] = DateTime.Now; }
-                    catch (Exception x) when (x is HttpRequestException or IOException or InvalidDataException or TaskCanceledException or UnauthorizedAccessException)
-                    { Console.WriteLine($"Category {category.Name}: its list couldn't be downloaded ({x.Message})" + (text is null ? "; it blocks nothing until it can." : "; the copy kept is used.")); }
+                    categoryFetched[category.Id] = DateTime.Now;   // being seen to: the passes meanwhile don't ask for it too
+                    old.Add(category);
                 }
-                if (text is null) continue;
-                string content = text;
-                next[category.Id] = await Task.Run(() => { var r = new Rules(); AddList(r, content, category.Name); return r; });
+                if (await Task.Run(() => Listed(category.Source, category.Name)) is { } rules)
+                    next[category.Id] = rules;
             }
             // the filter lists some profile picked: from the copies Refresh keeps, under the list's own name
             var picked = store.Read(c => c.Profiles.SelectMany(p => p.Policy.OwnLists).Distinct()
                 .Select(source => c.Lists.FirstOrDefault(l => l.Source == source && l.Enabled && c.ProfileLists.Contains(source))).OfType<FilterList>().Select(l => (l.Source, l.Name)).ToList());
             foreach (var (source, listName) in picked)
-                if (FilterLists.Cached(source) is { } text)
-                    next[source] = await Task.Run(() => { var r = new Rules(); AddList(r, text, listName); return r; });
+                if (await Task.Run(() => Listed(source, listName)) is { } rules)
+                    next[source] = rules;
             categoryRules = next;
             server.Cache?.Clear();
-            // the lists' text read for these is garbage now: given back to the system, as after a rebuild
+            // what building these took is garbage now: given back to the system, as after a rebuild
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         }
         finally { categoryGate.Release(); }
+        if (old.Count == 0) return;
+        // downloaded with nothing waiting for them; then the rules again, from the new copies
+        bool renewed = false;
+        foreach (var category in old) renewed |= await Download(category);
+        if (renewed) await LoadCategories();
+    }
+
+    /// <summary>A category's list downloaded and kept; false when it couldn't be (asked for again at the next pass).</summary>
+    async Task<bool> Download(Categories.Category category)
+    {
+        try { await FilterLists.Fetch(category.Source); categoryFetched[category.Id] = DateTime.Now; return true; }
+        catch (Exception x) when (x is HttpRequestException or IOException or InvalidDataException or TaskCanceledException or UnauthorizedAccessException)
+        {
+            categoryFetched.TryRemove(category.Id, out _);
+            Console.WriteLine($"Category {category.Name}: its list couldn't be downloaded ({x.Message})" + (File.Exists(FilterLists.CachePath(category.Source)) ? "; the copy kept is used." : "; it blocks nothing until it can."));
+            return false;
+        }
     }
 
     // ---------------- which device is asking ----------------
@@ -1028,45 +1058,76 @@ public sealed class DnsFilter(Store store) : BackgroundService
     // ---------------- lists and rules ----------------
 
     /// <summary>
-    /// A list's text into the rules, then collected at once: a list's text is twice its file's size in memory, and
-    /// left for the collector's own time every list's would be held together at the peak of a rebuild (a few hundred
-    /// MB with big lists, which a Raspberry Pi with 512 MB doesn't have to spare). Null when there is no text.
+    /// A list's kept copy into the rules, read from its file a line at a time: its whole text would be twice the file's
+    /// size in memory (28 MB for HaGeZi's 14 MB lists), which a Raspberry Pi with 512 MB doesn't have to spare at the
+    /// peak of a rebuild. Null when there is no copy, or it can't be read now (as if never downloaded).
     /// </summary>
-    static (int, int)? AddList(Rules rules, string? text, string name)
+    static (int, int)? AddList(Rules rules, string source, string name)
     {
-        if (text is null) return null;
-        var counts = rules.Add(text, name);
-        text = null;
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
-        return counts;
+        try
+        {
+            using var reader = File.OpenText(FilterLists.CachePath(source));
+            return rules.Add(reader, name);
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>The rules built again from the lists' copies and the custom rules, away from the requests; swapped in when ready.</summary>
-    public async Task Rebuild()
+    /// <summary>One list's rules by themselves (a category's, a profile's own list), packed; null when it has no copy.</summary>
+    static Rules? Listed(string source, string name)
     {
-        int mine = Interlocked.Increment(ref rebuilds);
-        var (lists, custom) = store.Read(c => (c.Lists.Where(l => l.Enabled && !c.ProfileLists.Contains(l.Source)).ToList(), c.CustomRules));
-        var (ours, plain) = ScopedRules.Parse(custom);
-        var (rules, counts) = await Task.Run(() =>
+        var r = new Rules();
+        if (AddList(r, source, name) is null) return null;
+        r.Freeze();
+        return r;
+    }
+
+    readonly Lock rebuildLock = new();
+    readonly SemaphoreSlim rebuilding = new(1, 1);
+    Task? queued;   // a rebuild asked for that hasn't read the settings yet: whoever asks meanwhile shares it
+
+    /// <summary>
+    /// The rules built again from the lists' copies and the custom rules, away from the requests; swapped in when ready.
+    /// One at a time (two at once held two sets of rules being built), and done only when rules that hold the caller's
+    /// change are in use: asked for while one runs, a rebuild waits for it and then reads the settings itself, and
+    /// everyone who asks meanwhile waits for that same one. (Before, a rebuild overtaken by a newer one said "done"
+    /// while the newer one was still at work: a rule just added didn't block yet.)
+    /// </summary>
+    public Task Rebuild()
+    {
+        lock (rebuildLock) return queued ??= Queued();
+    }
+
+    async Task Queued()
+    {
+        await Task.Yield();   // out of Rebuild's lock before anything below
+        await rebuilding.WaitAsync();
+        try
         {
-            var r = new Rules();
-            var c = lists.Select(l => AddList(r, FilterLists.Cached(l.Source), l.Name)).ToList();
-            r.Add(plain, "Custom rules");
-            return (r, c);
-        });
-        if (mine != rebuilds) return;   // a newer one started meanwhile
-        scoped = ours;
-        _ = LoadCategories();   // the profiles' own lists may have new copies too
-        built = rules;
-        if (PausedUntil is null) server.Rules = rules;
-        // The old rules and the lists' text (hundreds of MB at the peak) are garbage now: given back to the system at
-        // once, not kept for later, so a Raspberry Pi stays clear. A pause of a fraction of a second, once a rebuild.
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-        store.Change(_ =>
-        {
-            for (int i = 0; i < lists.Count; i++)
-                if (counts[i] is { } n) { lists[i].Rules = n.Item1; lists[i].New = n.Item2; }
-        });
+            lock (rebuildLock) queued = null;   // the settings are read now: a change after this needs a rebuild of its own
+            var (lists, custom) = store.Read(c => (c.Lists.Where(l => l.Enabled && !c.ProfileLists.Contains(l.Source)).ToList(), c.CustomRules));
+            var (ours, plain) = ScopedRules.Parse(custom);
+            var (rules, counts) = await Task.Run(() =>
+            {
+                var r = new Rules();
+                var c = lists.Select(l => AddList(r, l.Source, l.Name)).ToList();
+                r.Add(plain, "Custom rules");
+                r.Freeze();
+                return (r, c);
+            });
+            scoped = ours;
+            _ = LoadCategories();   // the profiles' own lists may have new copies too
+            built = rules;
+            if (PausedUntil is null) server.Rules = rules;
+            // The old rules and what the building took are garbage now: given back to the system at once, not kept for
+            // later, so a Raspberry Pi stays clear. A pause of a fraction of a second, once a rebuild.
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            store.Change(_ =>
+            {
+                for (int i = 0; i < lists.Count; i++)
+                    if (counts[i] is { } n) { lists[i].Rules = n.Item1; lists[i].New = n.Item2; }
+            });
+        }
+        finally { rebuilding.Release(); }
     }
 
     /// <summary>
@@ -1084,7 +1145,7 @@ public sealed class DnsFilter(Store store) : BackgroundService
             store.Change(_ =>
             {
                 foreach (var l in due)
-                    if (got[l.Source] is { } error) l.Error = error;
+                    if (got[l.Source].Error is { } error) l.Error = error;
                     else { l.Updated = DateTime.Now; l.Error = null; }
             });
             await Rebuild();
@@ -1117,8 +1178,8 @@ public sealed class DnsFilter(Store store) : BackgroundService
             {
                 foreach (string s in fresh)
                 {
-                    if (got[s] is { } error) { problems.Add($"Couldn't get {s}: {error}"); continue; }
-                    string title = FilterLists.NameFor(s, FilterLists.Cached(s) ?? ""), name = title;
+                    if (got[s].Error is { } error) { problems.Add($"Couldn't get {s}: {error}"); continue; }
+                    string title = FilterLists.NameFor(s, got[s].Head ?? ""), name = title;
                     for (int i = 2; c.Lists.Any(l => l.Name == name); i++) name = $"{title} ({i})";   // names count the blocks: one each
                     c.Lists.Add(new FilterList { Name = name, Source = s, Updated = DateTime.Now });
                     added.Add(name);
@@ -1130,16 +1191,16 @@ public sealed class DnsFilter(Store store) : BackgroundService
         finally { fetching.Release(); }
     }
 
-    /// <summary>Each source's error, or null when it came; four at a time, each download off the request's thread.</summary>
-    static async Task<Dictionary<string, string?>> FetchAll(List<string> sources)
+    /// <summary>Each source's beginning (its title is there) when it came, else its error; four at a time, each download off the request's thread.</summary>
+    static async Task<Dictionary<string, (string? Head, string? Error)>> FetchAll(List<string> sources)
     {
         using var gate = new SemaphoreSlim(4);
         var results = await Task.WhenAll(sources.Select(async s =>
         {
             await gate.WaitAsync();
-            try { await Task.Run(() => FilterLists.Fetch(s)); return (s, (string?)null); }
+            try { return (s, (await Task.Run(() => FilterLists.Fetch(s)), (string?)null)); }
             catch (Exception x) when (x is HttpRequestException or IOException or InvalidDataException or TaskCanceledException or UnauthorizedAccessException or ArgumentException)
-            { return (s, x.Message); }
+            { return (s, ((string?)null, x.Message)); }
             finally { gate.Release(); }
         }));
         return results.ToDictionary(r => r.s, r => r.Item2);

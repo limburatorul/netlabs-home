@@ -16,7 +16,8 @@ public sealed record DnsSummary(
 /// </summary>
 public sealed class DnsStats
 {
-    public const int TopPerDay = 2000;
+    // 500 a day: the top ten of 30 or 90 days stays exact for anything asked often, at a quarter of the memory 2000 took
+    public const int TopPerDay = 500;
     /// <summary>Days the numbers are kept: 30, or 90 where Net Labs Home is set so.</summary>
     public static int KeepDays = 30;
 

@@ -9,7 +9,6 @@
  "; requests show on the Dashboard.": "；请求会显示在仪表板上。",
  ": all but A)": "：除 A 以外的全部）",
  "! a note": "！一条备注",
- "· {0} is out: {1}": "· {0} 已发布：{1}",
  "· now in {0}": "· 现为 {0}",
  "(a second Net Labs Home, for when this one is down; empty: none)": "（第二台 Net Labs Home，在这台停机时使用；留空：不使用）",
  "(addresses or ranges, one per line)": "（地址或范围，每行一个）",
@@ -288,7 +287,6 @@
  "iPhone, iPad, Mac: QR code": "iPhone、iPad、Mac：QR 码",
  "IPv6": "IPv6",
  "isn't. An encrypted server's own address is asked of Quad9 and Cloudflare.": "不加密。加密服务器自身的地址会向 Quad9 和 Cloudflare 查询。",
- "it comes with the system's updates": "它随系统更新一起提供",
  "It reads the package list at protagonistlabs.app; nothing about this server is sent.": "它会读取 protagonistlabs.app 上的软件包列表；不会发送任何有关此服务器的信息。",
  "Its domains": "其域名",
  "Keep the dashboard's numbers": "保留仪表板的统计数字",
@@ -403,7 +401,6 @@
  "Profile": "配置文件",
  "Profile of {0}": "{0} 的配置文件",
  "Protections": "防护",
- "pull the image again": "重新拉取镜像",
  "Put the settings of {0} in place of these? The lists, rules, records, upstream servers and device names here are replaced.": "要用 {0} 的设置替换这些设置吗？这里的列表、规则、记录、上游服务器和设备名称都会被替换。",
  "Put them back": "恢复它们",
  "QR code of {0}": "{0} 的 QR 码",
@@ -705,5 +702,11 @@
  "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "适用于此浏览器以及所有其他已登录的浏览器。“始终”会保持登录，直到浏览器退出或密码更改：只在仅你使用的设备上选择。",
  "Claude, or another app that speaks MCP, reads and manages this filter at": "Claude 或其他支持 MCP 的应用可在以下地址读取和管理此过滤器：",
  "with a key as its bearer token. In Claude Code:": "（以密钥作为持有者令牌）。在 Claude Code 中：",
- "the key": "密钥"
+ "the key": "密钥",
+ "{0} is available": "{0} 可用",
+ "Net Labs Home {0} is available": "Net Labs Home {0} 可用",
+ "This one is {0}. To update now, on the server (it also updates by itself once a day):": "当前版本为 {0}。要立即更新，请在服务器上运行（它也会每天自动更新一次）：",
+ "This one is {0}. It comes with the system's updates, on the server:": "当前版本为 {0}。新版本随系统更新一起安装，请在服务器上运行：",
+ "This one is {0}. On the Docker host, in the folder of compose.yaml:": "当前版本为 {0}。请在 Docker 主机上 compose.yaml 所在的文件夹中运行：",
+ "This one is {0}. Get the new one from its page and install it over this one:": "当前版本为 {0}。请从其页面获取新版本，并覆盖安装："
 }

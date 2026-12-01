@@ -30,6 +30,14 @@ static class UserFile
         File.Move(temp, path, overwrite: true);
     }
 
+    public static void Write(string path, byte[] bytes, int length)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string temp = path + ".new";
+        using (var file = File.Create(temp)) file.Write(bytes, 0, length);
+        File.Move(temp, path, overwrite: true);
+    }
+
     public static void Delete(string path) => File.Delete(path);
     public static T AsUser<T>(Func<T> work) => work();
     public static void AsUser(Action work) => work();

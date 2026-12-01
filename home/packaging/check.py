@@ -34,6 +34,12 @@ def check(ok, what):
     failed += not ok
 
 call('POST', '/setup', {'password': 'test-password-1'}); call('POST', '/login', {'password': 'test-password-1'})
+# A fresh run downloads its first lists (35 MB) and builds their rules: 16 s on a small VM. The checks below take
+# those rules for granted, so they are waited for here, two minutes at most.
+for _ in range(240):
+    if ask('doubleclick.net') == 'blocked': break
+    time.sleep(0.5)
+check(ask('doubleclick.net') == 'blocked', 'the first lists are in: a listed name is blocked')
 now = datetime.datetime.now(); hm = lambda d: d.strftime('%H:%M'); today = (now.weekday() + 1) % 7
 soon, later = hm(now + datetime.timedelta(hours=2)), hm(now + datetime.timedelta(hours=3))
 base = {'lists': True, 'safeSearch': False, 'services': [], 'serviceHours': [], 'offline': []}

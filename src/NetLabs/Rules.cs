@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -29,10 +30,9 @@ public sealed class Rules
     // the lists' names, each kept once; a NameSet says which by its place here
     readonly List<string> lists = [];
     readonly Dictionary<string, ushort> listIndex = [];
-    // patterns by kind (block, allow; each plain and $important), each with the longest run of plain text it needs:
-    // a name without that text can't match, and is passed by without running the regex (a list's few hundred
-    // wildcards cost every lookup tens of microseconds otherwise)
-    readonly List<(Regex Re, string Needle, string List)>[] patterns = [[], [], [], []];
+    // patterns by kind (block, allow; each plain and $important): a /regex/ rule as a regex, a rule with wildcards as
+    // its parts between the stars (a regex each took 20 KB, and a list's few hundred of them 9 MB)
+    readonly List<(Regex? Re, Glob? Glob, string List)>[] patterns = [[], [], [], []];
     static int Kind(bool allow, bool important) => (allow ? 1 : 0) + (important ? 2 : 0);
     static readonly TimeSpan RegexBudget = TimeSpan.FromMilliseconds(20);
 
@@ -44,19 +44,30 @@ public sealed class Rules
     /// Adds every rule in a list's text. Returns how many rules the list has, and how many of them are new: a rule an
     /// earlier list already has stays that list's (the query log names the first list that blocks a name).
     /// </summary>
-    public (int Rules, int New) Add(string text, string list)
+    public (int Rules, int New) Add(string text, string list) => Add(new StringReader(text), list);
+
+    /// <summary>
+    /// The same, a line at a time from a list's file as it is read: never its whole text in memory, which is twice the
+    /// file's size (28 MB for a 14 MB list), at the peak of a rebuild.
+    /// </summary>
+    public (int Rules, int New) Add(TextReader text, string list)
     {
         int before = Count, seenBefore = seen;
-        // line by line, not one array of every line: a list of a million lines would hold them all at once
-        for (int at = 0; at < text.Length;)
-        {
-            int end = text.IndexOf('\n', at);
-            if (end < 0) end = text.Length;
-            AddLine(text.Substring(at, end - at).Trim(), list);
-            at = end + 1;
-        }
-        foreach (var set in new[] { blockExact, blockTree, allowExact, allowTree, blockExactNow, blockTreeNow, allowExactNow, allowTreeNow }) set.Trim();
+        for (string? line; (line = text.ReadLine()) is not null;) AddLine(line.Trim(), list);
+        foreach (var set in Sets) set.Trim();
         return (seen - seenBefore, Count - before);
+    }
+
+    NameSet[] Sets => [blockExact, blockTree, allowExact, allowTree, blockExactNow, blockTreeNow, allowExactNow, allowTreeNow];
+
+    /// <summary>
+    /// Called once every list is in, before the rules are used: the names are packed to about a third of the room
+    /// (13 bytes a rule, from 34), each lookup a little slower. Rules added after it are taken as before (the names
+    /// are unpacked for it).
+    /// </summary>
+    public void Freeze()
+    {
+        foreach (var set in Sets) set.Freeze();
     }
 
     void AddLine(string line, string list)
@@ -74,7 +85,7 @@ public sealed class Rules
         if (line.Length > 2 && line[0] == '/' && line.LastIndexOf('/') is var end and > 0)
         {
             if (end != line.Length - 1) { Skipped++; return; }   // a regex with modifiers
-            try { patterns[Kind(allow, important)].Add((new Regex(line[1..end], RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexBudget), "", list)); Count++; seen++; }
+            try { patterns[Kind(allow, important)].Add((new Regex(line[1..end], RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexBudget), null, list)); Count++; seen++; }
             catch (ArgumentException) { Skipped++; }
             return;
         }
@@ -107,10 +118,7 @@ public sealed class Rules
         if (body.Length == 0 || body.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or '*'))) { Skipped++; return; }
 
         // A pattern: * is anything; || starts at a label, | at the name's start; ^ or | at the end ends the name.
-        string re = (tree ? @"(?:^|\.)" : anchored ? "^" : "") + Regex.Escape(body).Replace(@"\*", ".*") + (endsAtName ? "$" : "");
-        // the longest run between the wildcards: every name the pattern matches holds it
-        string needle = body.ToLowerInvariant().Split('*').OrderByDescending(p => p.Length).First();
-        patterns[Kind(allow, important)].Add((new Regex(re, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexBudget), needle, list));
+        patterns[Kind(allow, important)].Add((null, new Glob(body, atLabel: tree, atStart: anchored, atEnd: endsAtName), list));
         Count++;
         seen++;
     }
@@ -180,10 +188,10 @@ public sealed class Rules
 
     string? Pattern(string name, bool allow, bool important)
     {
-        foreach (var (re, needle, list) in patterns[Kind(allow, important)])
+        foreach (var (re, glob, list) in patterns[Kind(allow, important)])
         {
-            if (needle.Length > 0 && name.IndexOf(needle, StringComparison.Ordinal) < 0) continue;
-            try { if (re.IsMatch(name)) return list; }
+            if (glob is not null) { if (glob.Matches(name)) return list; continue; }
+            try { if (re!.IsMatch(name)) return list; }
             catch (RegexMatchTimeoutException) { }   // a list's regex that runs away matches nothing
         }
         return null;
@@ -191,19 +199,72 @@ public sealed class Rules
 }
 
 /// <summary>
-/// Names (lower-case ASCII, as rules hold them), each with a small number, kept compactly: the names' letters one byte
-/// each in one array, an open-addressing table of where each starts. About a third of a Dictionary of strings' memory,
-/// and a lookup copies nothing. Filled while the rules are built, then only read.
+/// A rule with wildcards (||ad*.example.com^, *ads*): its parts between the stars, looked for in a name one after
+/// another, letters' case aside. What the regex "(?:^|\.)ad.*\.example\.com$" did for it, in a few bytes.
+/// </summary>
+sealed class Glob(string body, bool atLabel, bool atStart, bool atEnd)
+{
+    readonly string[] parts = body.Split('*');
+    const StringComparison Same = StringComparison.OrdinalIgnoreCase;
+
+    public bool Matches(string name)
+    {
+        string first = parts[0], last = parts[^1];
+        if (parts.Length == 1)
+        {
+            if (!atEnd) return Start(name) >= 0;
+            // the whole of it at the name's end, where it has to start by the rule's start too
+            int from = name.Length - first.Length;
+            return from >= 0 && name.EndsWith(first, Same) && (atStart ? from == 0 : !atLabel || from == 0 || name[from - 1] == '.');
+        }
+        // The first part at the earliest place it may be: any later place leaves the other parts less room.
+        int at = Start(name);
+        if (at < 0) return false;
+        at += first.Length;
+        for (int i = 1; i < parts.Length - 1; i++)
+        {
+            int found = name.IndexOf(parts[i], at, Same);
+            if (found < 0) return false;
+            at = found + parts[i].Length;
+        }
+        return atEnd ? name.Length - last.Length >= at && name.EndsWith(last, Same) : name.IndexOf(last, at, Same) >= 0;
+    }
+
+    /// <summary>Where the first part is, at the earliest: at the name's start, at a label's start, or anywhere, as the rule says; -1 when nowhere.</summary>
+    int Start(string name)
+    {
+        string first = parts[0];
+        if (atStart) return name.StartsWith(first, Same) ? 0 : -1;
+        for (int at = 0; ; at++)
+        {
+            at = name.IndexOf(first, at, Same);
+            if (at < 0 || !atLabel || at == 0 || name[at - 1] == '.') return at;
+        }
+    }
+}
+
+/// <summary>
+/// Names (lower-case ASCII, as rules hold them), each with a small number, kept compactly. While the rules are built:
+/// the names' letters one byte each in one array, an open-addressing table of where each starts (about a third of a
+/// Dictionary of strings' memory). Once built (<see cref="Freeze"/>): the names sorted by their letters from the end,
+/// so that the names of one domain and of one ending sit together, each kept as how many letters it shares with the
+/// one before it and the rest; a third of the room again, and still every name exactly.
 /// </summary>
 sealed class NameSet
 {
+    // Packed (after Freeze): blocks of 32 names, each name backwards. A block's first name whole: its length, its
+    // value, its letters; the others: the letters shared with the name before, the number of the rest, the value,
+    // the rest. The value takes one byte, or two when some value is over 255.
+    const int Block = 32;
+    byte[]? packed;
+    int[] blocks = [];   // where each block starts in packed
+    bool wide;
+
+    // Every name is one run of bytes here: its length, its value (two bytes), its letters.
     byte[] letters = new byte[256];
     int used;
-    int[] starts = new int[16];
-    byte[] lengths = new byte[16];
-    ushort[] values = new ushort[16];
     int count;
-    int[] slots = new int[32];   // entry + 1; 0 is empty
+    int[] slots = new int[32];   // where a name's run starts, + 1; 0 is empty
 
     static uint Hash(ReadOnlySpan<char> name)
     {
@@ -212,11 +273,17 @@ sealed class NameSet
         return h;
     }
 
-    bool Same(int entry, ReadOnlySpan<char> name)
+    static uint Hash(ReadOnlySpan<byte> name)
     {
-        if (lengths[entry] != name.Length) return false;
-        int at = starts[entry];
-        for (int i = 0; i < name.Length; i++) if (letters[at + i] != name[i]) return false;
+        uint h = 2166136261;
+        foreach (byte c in name) h = (h ^ c) * 16777619;
+        return h;
+    }
+
+    bool Same(int run, ReadOnlySpan<char> name)
+    {
+        if (letters[run] != name.Length) return false;
+        for (int i = 0; i < name.Length; i++) if (letters[run + 3 + i] != name[i]) return false;
         return true;
     }
 
@@ -231,9 +298,10 @@ sealed class NameSet
     {
         value = 0;
         if (count == 0 || name.Length > 255) return false;
+        if (packed is not null) return Find(name, out value);
         int slot = slots[Slot(name)];
         if (slot == 0) return false;
-        value = values[slot - 1];
+        value = (ushort)(letters[slot] | letters[slot + 1] << 8);   // the two bytes after the length
         return true;
     }
 
@@ -241,55 +309,157 @@ sealed class NameSet
     public bool TryAdd(string name, ushort value)
     {
         if (name.Length > 255) return false;
+        if (packed is not null) Thaw();
         if ((count + 1) * 4 > slots.Length * 3) Grow();
         int slot = Slot(name.AsSpan());
         if (slots[slot] != 0) return false;
-        if (count == starts.Length)
-        {
-            Array.Resize(ref starts, count * 2);
-            Array.Resize(ref lengths, count * 2);
-            Array.Resize(ref values, count * 2);
-        }
-        if (used + name.Length > letters.Length) Array.Resize(ref letters, Math.Max(letters.Length * 2, used + name.Length));
-        for (int i = 0; i < name.Length; i++) letters[used + i] = (byte)name[i];
-        starts[count] = used;
-        lengths[count] = (byte)name.Length;
-        values[count] = value;
-        used += name.Length;
-        slots[slot] = ++count;
+        int end = used + 3 + name.Length;
+        // doubled while small, then a quarter more at a time: the copy from 16 MB to 32 was the peak of a rebuild
+        if (end > letters.Length) Array.Resize(ref letters, Math.Max(letters.Length < 1 << 20 ? letters.Length * 2 : letters.Length + (letters.Length >> 2), end));
+        letters[used] = (byte)name.Length;
+        letters[used + 1] = (byte)value;
+        letters[used + 2] = (byte)(value >> 8);
+        for (int i = 0; i < name.Length; i++) letters[used + 3 + i] = (byte)name[i];
+        slots[slot] = used + 1;
+        used = end;
+        count++;
         return true;
     }
 
     void Grow()
     {
-        var old = slots;
-        slots = new int[old.Length * 2];
+        slots = new int[slots.Length * 2];
         int mask = slots.Length - 1;
-        foreach (int entry in old)
+        for (int run = 0; run < used; run += 3 + letters[run])
         {
-            if (entry == 0) continue;
-            int i = (int)(Hash(Name(entry - 1)) & (uint)mask);
+            int i = (int)(Hash(letters.AsSpan(run + 3, letters[run])) & (uint)mask);
             while (slots[i] != 0) i = (i + 1) & mask;
-            slots[i] = entry;
+            slots[i] = run + 1;
         }
     }
 
-    ReadOnlySpan<char> Name(int entry)
-    {
-        var name = new char[lengths[entry]];
-        for (int i = 0; i < name.Length; i++) name[i] = (char)letters[starts[entry] + i];
-        return name;
-    }
-
-    /// <summary>The arrays cut to what they hold, once a list is in: the doubling's spare room given back.</summary>
+    /// <summary>The letters cut to what they hold, once a list is in: the doubling's spare room given back.</summary>
     public void Trim()
     {
-        if (letters.Length > used) Array.Resize(ref letters, Math.Max(used, 1));
-        if (starts.Length > count)
+        if (packed is null && letters.Length > used) Array.Resize(ref letters, Math.Max(used, 1));
+    }
+
+    /// <summary>Two names of the building form by their letters from the end; of two that share them all, the shorter first.</summary>
+    static int CompareBackwards(byte[] letters, int a, int b)
+    {
+        int la = letters[a], lb = letters[b];
+        for (int i = 1, n = Math.Min(la, lb); i <= n; i++)
         {
-            Array.Resize(ref starts, Math.Max(count, 1));
-            Array.Resize(ref lengths, Math.Max(count, 1));
-            Array.Resize(ref values, Math.Max(count, 1));
+            int d = letters[a + 2 + la - i + 1] - letters[b + 2 + lb - i + 1];
+            if (d != 0) return d;
+        }
+        return la - lb;
+    }
+
+    /// <summary>The names packed (see the class); the building form is let go.</summary>
+    public void Freeze()
+    {
+        if (packed is not null || count == 0) return;
+        var runs = new int[count];
+        for (int run = 0, i = 0; run < used; run += 3 + letters[run]) runs[i++] = run;
+        byte[] from = letters;
+        Array.Sort(runs, (a, b) => CompareBackwards(from, a, b));
+        wide = false;
+        foreach (int run in runs) if (from[run + 2] != 0) { wide = true; break; }
+        int valueBytes = wide ? 2 : 1;
+
+        // the letters two names share from the end, counted once for the size and once for the writing
+        int Shared(int i)
+        {
+            int a = runs[i - 1], b = runs[i], la = from[a], lb = from[b], n = 0;
+            while (n < la && n < lb && from[a + 2 + la - n] == from[b + 2 + lb - n]) n++;
+            return n;
+        }
+        long size = 0;
+        for (int i = 0; i < count; i++)
+            size += i % Block == 0 ? 1 + valueBytes + from[runs[i]] : 2 + valueBytes + from[runs[i]] - Shared(i);
+        var to = new byte[size];
+        var starts = new int[(count + Block - 1) / Block];
+        int at = 0;
+        for (int i = 0; i < count; i++)
+        {
+            int run = runs[i], length = from[run], shared = 0;
+            if (i % Block == 0) starts[i / Block] = at;
+            else { shared = Shared(i); to[at++] = (byte)shared; }
+            to[at++] = (byte)(length - shared);
+            to[at++] = from[run + 1];
+            if (wide) to[at++] = from[run + 2];
+            for (int k = shared; k < length; k++) to[at++] = from[run + 2 + length - k];   // backwards, from where the shared part ends
+        }
+        (packed, blocks) = (to, starts);
+        (letters, slots, used) = ([], [], 0);
+    }
+
+    /// <summary>A packed name looked up: the block it would be in by halving, then that block's names one after another.</summary>
+    bool Find(ReadOnlySpan<char> name, out ushort value)
+    {
+        value = 0;
+        Span<byte> key = stackalloc byte[name.Length];
+        for (int i = 0; i < name.Length; i++)
+        {
+            char c = name[name.Length - 1 - i];
+            if (c > 127) return false;   // no rule holds such a letter; as a byte it would pass for another
+            key[i] = (byte)c;
+        }
+        byte[] p = packed!;
+        int valueBytes = wide ? 2 : 1;
+        // the last block whose first name is at or before the key
+        int low = 0, high = blocks.Length - 1;
+        while (low < high)
+        {
+            int middle = (low + high + 1) / 2, first = blocks[middle];
+            if (p.AsSpan(first + 1 + valueBytes, p[first]).SequenceCompareTo(key) <= 0) low = middle; else high = middle - 1;
+        }
+        // That block's names in turn, none of them put together: only how far each agrees with the key is kept.
+        // A name that shares more letters with the one before than the key did differs from the key where that one
+        // did, so it is before the key too; one that shares fewer is after it, and so is every name behind it.
+        int at = blocks[low], names = Math.Min(Block, count - low * Block), agreed = 0;
+        for (int i = 0; i < names; i++)
+        {
+            int shared = i == 0 ? 0 : p[at++], rest = p[at++];
+            int v = p[at++];
+            if (wide) v |= p[at++] << 8;
+            int tail = at;
+            at += rest;
+            if (shared > agreed) continue;
+            if (shared < agreed) return false;
+            int same = 0;
+            while (same < rest && agreed + same < key.Length && p[tail + same] == key[agreed + same]) same++;
+            agreed += same;
+            if (same == rest)
+            {
+                if (agreed == key.Length) { value = (ushort)v; return true; }
+                continue;   // the key goes on after this name: the name is before it
+            }
+            if (agreed == key.Length || p[tail + same] > key[agreed]) return false;   // sorted: the key would have come before this one
+        }
+        return false;
+    }
+
+    /// <summary>Back to the building form, for a rule added after Freeze.</summary>
+    void Thaw()
+    {
+        byte[] p = packed!;
+        int names = count, valueBytes = wide ? 2 : 1, at = 0;
+        (packed, blocks, count, used) = (null, [], 0, 0);
+        (letters, slots) = (new byte[256], new int[32]);
+        Span<byte> current = stackalloc byte[255];
+        Span<char> name = stackalloc char[255];
+        for (int i = 0; i < names; i++)
+        {
+            int shared = i % Block == 0 ? 0 : p[at++], rest = p[at++];
+            int v = p[at++];
+            if (valueBytes == 2) v |= p[at++] << 8;
+            p.AsSpan(at, rest).CopyTo(current[shared..]);
+            at += rest;
+            int length = shared + rest;
+            for (int k = 0; k < length; k++) name[k] = (char)current[length - 1 - k];
+            TryAdd(name[..length].ToString(), (ushort)v);
         }
     }
 }
