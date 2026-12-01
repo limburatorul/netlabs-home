@@ -696,5 +696,11 @@
  "Why": "Powód",
  "With this server's page, a browser opening a blocked site gets a page from Net Labs Home in its place: why it is blocked, and a button to ask for it. Over https the browser warns first that the certificate isn't to be trusted (it is made here, for that name only); past the warning, the page. Sites that always want https (HSTS, like google.com) show the warning with no way past it. Ports 80 and 443 of this server are used for it; in Docker, publish them and set NETLABS_HOME_ADDRESS.": "Ze stroną tego serwera przeglądarka otwierająca zablokowaną witrynę dostaje zamiast niej stronę Net Labs Home: dlaczego jest zablokowana i przycisk, by o nią poprosić. Przy https przeglądarka najpierw ostrzega, że certyfikat nie jest zaufany (jest tworzony tutaj, tylko dla tej nazwy); po ostrzeżeniu pojawia się strona. Witryny, które zawsze wymagają https (HSTS, jak google.com), pokazują ostrzeżenie bez możliwości przejścia dalej. Używane są porty 80 i 443 tego serwera; w Dockerze opublikuj je i ustaw NETLABS_HOME_ADDRESS.",
  "with this server's page, which says why": "stroną tego serwera, która mówi dlaczego",
- "Only the queries of {0}": "Tylko zapytania z {0}"
+ "Only the queries of {0}": "Tylko zapytania z {0}",
+ "Staying signed in": "Pozostawanie zalogowanym",
+ "Sign in again after": "Zaloguj się ponownie po",
+ "a day": "dniu",
+ "a year": "roku",
+ "never: always signed in": "nigdy: zawsze zalogowany",
+ "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "Dla tej przeglądarki i każdej innej zalogowanej. „Zawsze” utrzymuje zalogowanie, aż przeglądarka się wyloguje lub hasło się zmieni: wybieraj tylko na urządzeniach, których używasz tylko ty."
 }

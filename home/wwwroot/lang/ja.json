@@ -696,5 +696,11 @@
  "Why": "理由",
  "With this server's page, a browser opening a blocked site gets a page from Net Labs Home in its place: why it is blocked, and a button to ask for it. Over https the browser warns first that the certificate isn't to be trusted (it is made here, for that name only); past the warning, the page. Sites that always want https (HSTS, like google.com) show the warning with no way past it. Ports 80 and 443 of this server are used for it; in Docker, publish them and set NETLABS_HOME_ADDRESS.": "このサーバーのページを使うと、ブロックされたサイトを開いたブラウザーには代わりに Net Labs Home のページが表示されます: ブロックの理由と、解除を要求するボタン。https では、ブラウザーがまず証明書を信頼できないと警告します (この名前専用にここで作成されたものです)。警告を進むとページが表示されます。常に https を求めるサイト (google.com などの HSTS) では、警告を進む方法はありません。このサーバーのポート 80 と 443 を使用します。Docker では、これらを公開して NETLABS_HOME_ADDRESS を設定してください。",
  "with this server's page, which says why": "このサーバーのページで (理由を表示)",
- "Only the queries of {0}": "{0} のクエリのみ"
+ "Only the queries of {0}": "{0} のクエリのみ",
+ "Staying signed in": "サインインしたままにする",
+ "Sign in again after": "再度サインインするまで",
+ "a day": "1 日",
+ "a year": "1 年",
+ "never: always signed in": "しない: 常にサインイン",
+ "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "このブラウザーと、サインイン中の他のすべてのブラウザーに適用されます。「常に」は、サインアウトするかパスワードが変わるまでサインインしたままにします。自分だけが使うデバイスでのみ選んでください。"
 }

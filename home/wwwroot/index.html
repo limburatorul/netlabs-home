@@ -398,6 +398,22 @@
         <button class="primary" type="submit">Change the password</button>
       </form>
 
+      <div class="card" id="session-card">
+        <h3>Staying signed in</h3>
+        <label>Sign in again after
+          <select id="session-days">
+            <option value="1">a day</option>
+            <option value="7">7 days</option>
+            <option value="30">30 days</option>
+            <option value="365">a year</option>
+            <option value="0">never: always signed in</option>
+          </select>
+        </label>
+        <p class="muted">For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.</p>
+        <p class="ok" id="session-ok" role="status"></p>
+        <p class="error" id="session-error" role="alert"></p>
+      </div>
+
       <div class="card" id="totp-card">
         <h3>Two-step sign-in</h3>
         <p class="muted">Besides the password, a six-digit code from an authenticator app (Aegis, Google Authenticator, a password manager).

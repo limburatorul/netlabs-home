@@ -44,6 +44,8 @@ public sealed class Config
     public DateTime? PausedUntil { get; set; }
     /// <summary>Names given to devices on the Clients page, by address.</summary>
     public Dictionary<string, string> DeviceNames { get; set; } = [];
+    /// <summary>Days a browser stays signed in: 1, 7, 30 or 365; 0 for always (until it signs out or the password changes).</summary>
+    public int SessionDays { get; set; } = 7;
     /// <summary>Days the query log is kept on disk: 0 (not kept), 1, 7, 30 or 90.</summary>
     public int LogDays { get; set; } = 30;
     /// <summary>Blocked services, safe search and hours for every device that has no settings of its own.</summary>

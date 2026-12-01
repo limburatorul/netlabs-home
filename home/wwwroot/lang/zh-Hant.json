@@ -696,5 +696,11 @@
  "Why": "原因",
  "With this server's page, a browser opening a blocked site gets a page from Net Labs Home in its place: why it is blocked, and a button to ask for it. Over https the browser warns first that the certificate isn't to be trusted (it is made here, for that name only); past the warning, the page. Sites that always want https (HSTS, like google.com) show the warning with no way past it. Ports 80 and 443 of this server are used for it; in Docker, publish them and set NETLABS_HOME_ADDRESS.": "使用此伺服器的頁面時，瀏覽器開啟被封鎖的網站會改為看到 Net Labs Home 的頁面：封鎖原因，以及要求開啟的按鈕。透過 https 時，瀏覽器會先警告憑證不可信任（它在此處僅為該名稱產生）；略過警告後即顯示頁面。一律要求 https 的網站（HSTS，例如 google.com）會顯示無法略過的警告。此功能使用此伺服器的連接埠 80 和 443；在 Docker 中，請發布這兩個連接埠並設定 NETLABS_HOME_ADDRESS。",
  "with this server's page, which says why": "以此伺服器的頁面回應（說明原因）",
- "Only the queries of {0}": "僅顯示 {0} 的查詢"
+ "Only the queries of {0}": "僅顯示 {0} 的查詢",
+ "Staying signed in": "保持登入",
+ "Sign in again after": "多久後重新登入",
+ "a day": "1 天",
+ "a year": "1 年",
+ "never: always signed in": "從不：始終保持登入",
+ "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "適用於此瀏覽器以及所有其他已登入的瀏覽器。「始終」會保持登入，直到瀏覽器登出或密碼變更：只在僅你使用的裝置上選擇。"
 }

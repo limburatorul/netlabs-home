@@ -696,5 +696,11 @@
  "Why": "Neden",
  "With this server's page, a browser opening a blocked site gets a page from Net Labs Home in its place: why it is blocked, and a button to ask for it. Over https the browser warns first that the certificate isn't to be trusted (it is made here, for that name only); past the warning, the page. Sites that always want https (HSTS, like google.com) show the warning with no way past it. Ports 80 and 443 of this server are used for it; in Docker, publish them and set NETLABS_HOME_ADDRESS.": "Bu sunucunun sayfasıyla, engellenmiş bir siteyi açan tarayıcı onun yerine Net Labs Home'dan bir sayfa alır: neden engellendiği ve onu istemek için bir düğme. https'de tarayıcı önce sertifikaya güvenilemeyeceği uyarısını gösterir (yalnızca o ad için burada oluşturulur); uyarıdan sonra sayfa gelir. Her zaman https isteyen siteler (google.com gibi HSTS) uyarıyı geçme yolu olmadan gösterir. Bunun için bu sunucunun 80 ve 443 bağlantı noktaları kullanılır; Docker'da bunları yayımlayın ve NETLABS_HOME_ADDRESS ayarlayın.",
  "with this server's page, which says why": "bu sunucunun nedenini söyleyen sayfasıyla",
- "Only the queries of {0}": "Yalnızca {0} sorguları"
+ "Only the queries of {0}": "Yalnızca {0} sorguları",
+ "Staying signed in": "Oturumu açık tutma",
+ "Sign in again after": "Yeniden oturum açma süresi",
+ "a day": "bir gün",
+ "a year": "bir yıl",
+ "never: always signed in": "hiçbir zaman: her zaman açık",
+ "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "Bu tarayıcı ve oturum açmış diğer tüm tarayıcılar için. “Her zaman”, tarayıcı oturumu kapatana veya parola değişene kadar oturumu açık tutar: yalnızca size ait cihazlarda seçin."
 }

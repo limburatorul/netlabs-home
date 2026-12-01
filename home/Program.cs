@@ -83,8 +83,11 @@ using var renewal = new Timer(_ => _ = acme.Renew(), null, TimeSpan.FromMinutes(
 dns.DhcpName = dhcp.HostOf;
 dns.DhcpMac = dhcp.MacOf;
 var started = DateTime.UtcNow;
-var sessions = new ConcurrentDictionary<string, DateTime>();   // cookie token -> when it ends
-var SessionLength = TimeSpan.FromDays(7);
+// Signed-in browsers: the SHA-256 of each cookie's token → when it ends. Kept in sessions.json, so a restart or an
+// update doesn't sign everyone out; a copy of that file signs nobody in, since the tokens themselves aren't in it.
+string sessionsFile = Path.Combine(Store.Folder, "sessions.json");
+var sessions = new ConcurrentDictionary<string, DateTime>(ReadSessions(sessionsFile));
+var renewed = new ConcurrentDictionary<string, DateTime>();   // when an "always" browser's cookie was last given again
 const string Cookie = "nlh", CsrfHeader = "X-Requested-With", CsrfValue = "netlabs-home";
 
 app.Lifetime.ApplicationStarted.Register(() =>
@@ -121,7 +124,15 @@ app.Use(async (ctx, next) =>
     bool open = path == "/api/v1/ping" || path == "/api/v1/setup" || path == "/api/v1/login" || path == "/api/v1/ask";
     bool byKey = ctx.Request.Headers.Authorization.ToString() is { } auth && auth.StartsWith("Bearer ", StringComparison.Ordinal)
                  && store.CheckKey(auth[7..].Trim());
-    bool byCookie = !byKey && ctx.Request.Cookies[Cookie] is { } t && sessions.TryGetValue(t, out var ends) && ends > DateTime.UtcNow;
+    string? session = byKey ? null : ctx.Request.Cookies[Cookie] is { } t ? TokenKey(t) : null;
+    DateTime ends = default;
+    bool byCookie = session is not null && sessions.TryGetValue(session, out ends) && ends > DateTime.UtcNow;
+    // Signed in for always: browsers keep a cookie 400 days at most (Chrome), so it is given again once a day of use.
+    if (byCookie && ends == DateTime.MaxValue && (!renewed.TryGetValue(session!, out var last) || DateTime.UtcNow - last > TimeSpan.FromDays(1)))
+    {
+        renewed[session!] = DateTime.UtcNow;
+        GiveCookie(ctx, ctx.Request.Cookies[Cookie]!, TimeSpan.FromDays(400));
+    }
     if (!open && !byKey && !byCookie) { ctx.Response.StatusCode = StatusCodes.Status401Unauthorized; return; }
     if (!byKey && !HttpMethods.IsGet(ctx.Request.Method) && ctx.Request.Headers[CsrfHeader] != CsrfValue)
     {
@@ -176,7 +187,7 @@ api.MapPost("/login", (HttpContext ctx, LoginRequest r) =>
 
 api.MapPost("/logout", (HttpContext ctx) =>
 {
-    if (ctx.Request.Cookies[Cookie] is { } t) sessions.TryRemove(t, out _);
+    if (ctx.Request.Cookies[Cookie] is { } t && sessions.TryRemove(TokenKey(t), out _)) SaveSessions();
     ctx.Response.Cookies.Delete(Cookie);
     return Results.Ok(new { ok = true });
 });
@@ -559,7 +570,26 @@ api.MapPut("/lists/scope", async (ListScope r) => await dns.SetListScope(r.Sourc
 
 // Who may ask, and what is kept: networks allowed besides the home's, devices that get no answer, the numbers' days,
 // the log without addresses.
-api.MapGet("/access", () => Results.Ok(store.Read(c => new { allowed = string.Join('\n', c.AllowedNetworks), blocked = string.Join('\n', c.BlockedClients), statsDays = c.StatsDays, anonymize = c.AnonymizeLog,
+// How long a browser stays signed in (0: always). Shorter than before: browsers signed in already end sooner too.
+api.MapPut("/session", (HttpContext ctx, SessionRequest r) =>
+{
+    if (r.Days is not (0 or 1 or 7 or 30 or 365)) return Results.BadRequest(new { error = "1, 7, 30 or 365 days, or 0 for always." });
+    store.Change(c => c.SessionDays = r.Days);
+    var length = SessionLength();
+    if (r.Days > 0)
+        foreach (var (key, ends) in sessions)
+            if (ends > DateTime.UtcNow + length) sessions[key] = DateTime.UtcNow + length;
+    // this browser's own session takes the new length at once
+    if (ctx.Request.Cookies[Cookie] is { } t && sessions.ContainsKey(TokenKey(t)))
+    {
+        sessions[TokenKey(t)] = r.Days == 0 ? DateTime.MaxValue : DateTime.UtcNow + length;
+        GiveCookie(ctx, t, length);
+    }
+    SaveSessions();
+    return Results.Ok(new { ok = true });
+});
+
+api.MapGet("/access", () => Results.Ok(store.Read(c => new { allowed = string.Join('\n', c.AllowedNetworks), blocked = string.Join('\n', c.BlockedClients), statsDays = c.StatsDays, anonymize = c.AnonymizeLog, sessionDays = c.SessionDays,
     httpsPort = c.HttpsPort, httpsNow = pageCertificate is not null, twoStep = c.TotpSecret is not null })));
 api.MapPut("/access", (AccessRequest r) =>
 {
@@ -759,14 +789,40 @@ void SignIn(HttpContext ctx)
 {
     string token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
     foreach (var (t, ends) in sessions) if (ends <= DateTime.UtcNow) sessions.TryRemove(t, out _);
-    sessions[token] = DateTime.UtcNow + SessionLength;
-    ctx.Response.Cookies.Append(Cookie, token, new CookieOptions
+    sessions[TokenKey(token)] = store.Config.SessionDays == 0 ? DateTime.MaxValue : DateTime.UtcNow + SessionLength();
+    SaveSessions();
+    GiveCookie(ctx, token, SessionLength());
+}
+
+// The cookie's own life: the setting's days, or for always the most a browser keeps one (renewed while in use).
+TimeSpan SessionLength() => store.Config.SessionDays > 0 ? TimeSpan.FromDays(store.Config.SessionDays) : TimeSpan.FromDays(400);
+
+void GiveCookie(HttpContext ctx, string token, TimeSpan length) => ctx.Response.Cookies.Append(Cookie, token, new CookieOptions
+{
+    HttpOnly = true, SameSite = SameSiteMode.Strict, Secure = ctx.Request.IsHttps, Path = "/", MaxAge = length,
+});
+
+static string TokenKey(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+
+static Dictionary<string, DateTime> ReadSessions(string file)
+{
+    try { return JsonSerializer.Deserialize<Dictionary<string, DateTime>>(File.ReadAllText(file)) ?? []; }
+    catch (Exception x) when (x is IOException or UnauthorizedAccessException or JsonException) { return []; }   // none yet, or unreadable: everyone signs in again
+}
+
+void SaveSessions()
+{
+    try
     {
-        HttpOnly = true, SameSite = SameSiteMode.Strict, Secure = ctx.Request.IsHttps, Path = "/", MaxAge = SessionLength,
-    });
+        string temp = sessionsFile + ".new";
+        File.WriteAllText(temp, JsonSerializer.Serialize(sessions.Where(s => s.Value > DateTime.UtcNow).ToDictionary(s => s.Key, s => s.Value)));
+        File.Move(temp, sessionsFile, overwrite: true);
+    }
+    catch (Exception x) when (x is IOException or UnauthorizedAccessException) { Console.WriteLine("The sessions couldn't be saved: " + x.Message + ". Browsers sign in again after a restart."); }
 }
 
 record SetupRequest(string? Password);
+record SessionRequest(int Days);
 record LoginRequest(string? Password, string? Code);
 record CodeRequest(string? Code, string? Password);
 record FollowRequest(string? Url, string? Key);

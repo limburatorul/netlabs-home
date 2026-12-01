@@ -696,5 +696,11 @@
  "Why": "Причина",
  "With this server's page, a browser opening a blocked site gets a page from Net Labs Home in its place: why it is blocked, and a button to ask for it. Over https the browser warns first that the certificate isn't to be trusted (it is made here, for that name only); past the warning, the page. Sites that always want https (HSTS, like google.com) show the warning with no way past it. Ports 80 and 443 of this server are used for it; in Docker, publish them and set NETLABS_HOME_ADDRESS.": "Со страницей этого сервера браузер, открывающий заблокированный сайт, получает вместо него страницу Net Labs Home: почему он заблокирован, и кнопку, чтобы попросить его. По https браузер сначала предупреждает, что сертификату нельзя доверять (он создаётся здесь, только для этого имени); после предупреждения — страница. Сайты, которые всегда требуют https (HSTS, как google.com), показывают предупреждение без возможности продолжить. Используются порты 80 и 443 этого сервера; в Docker опубликуйте их и задайте NETLABS_HOME_ADDRESS.",
  "with this server's page, which says why": "страницей этого сервера, которая объясняет причину",
- "Only the queries of {0}": "Только запросы {0}"
+ "Only the queries of {0}": "Только запросы {0}",
+ "Staying signed in": "Оставаться в системе",
+ "Sign in again after": "Входить снова через",
+ "a day": "день",
+ "a year": "год",
+ "never: always signed in": "никогда: всегда в системе",
+ "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "Для этого браузера и всех остальных, где выполнен вход. «Всегда» сохраняет вход, пока браузер не выйдет или не сменится пароль: выбирайте только на устройствах, которыми пользуетесь только вы."
 }

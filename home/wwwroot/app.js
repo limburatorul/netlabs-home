@@ -749,6 +749,12 @@ async function loadClients() {
   if (!rows.length) { const tr = el('tr'); const td = el('td', 'No device has asked yet.'); td.colSpan = 8; tr.append(td); $('clients').replaceChildren(tr); }
 }
 
+$('session-days').addEventListener('change', async () => {
+  say('session-ok'); say('session-error');
+  try { await call('PUT', '/session', { days: Number($('session-days').value) }); say('session-ok', 'Saved.'); }
+  catch (x) { say('session-error', x.message); }
+});
+
 $('password-form').addEventListener('submit', async e => {
   e.preventDefault(); say('pw-error'); say('pw-ok');
   try {
@@ -855,6 +861,7 @@ async function loadAccess() {
   $('ac-https').value = a.httpsPort;
   say('ac-https-note', '0 for none. It uses the certificate of Encrypted DNS below, and applies when Net Labs Home starts again.'
     + (a.httpsPort ? (a.httpsNow ? ' It is on now.' : ' It is not on now: started before the port was set, or the certificate does not read.') : ''));
+  $('session-days').value = String(a.sessionDays);
   say('totp-state', a.twoStep ? 'On: signing in asks for a code too.' : 'Off: the password alone signs in.');
   $('totp-start').hidden = a.twoStep; $('totp-off-form').hidden = !a.twoStep; $('totp-new').hidden = true;
   $('login-code-row').hidden = !a.twoStep; $('login-code').required = a.twoStep;
