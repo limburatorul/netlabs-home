@@ -702,5 +702,8 @@
  "a day": "bir gün",
  "a year": "bir yıl",
  "never: always signed in": "hiçbir zaman: her zaman açık",
- "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "Bu tarayıcı ve oturum açmış diğer tüm tarayıcılar için. “Her zaman”, tarayıcı oturumu kapatana veya parola değişene kadar oturumu açık tutar: yalnızca size ait cihazlarda seçin."
+ "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "Bu tarayıcı ve oturum açmış diğer tüm tarayıcılar için. “Her zaman”, tarayıcı oturumu kapatana veya parola değişene kadar oturumu açık tutar: yalnızca size ait cihazlarda seçin.",
+ "Claude, or another app that speaks MCP, reads and manages this filter at": "Claude veya MCP konuşan başka bir uygulama bu filtreyi şu adreste okur ve yönetir:",
+ "with a key as its bearer token. In Claude Code:": "(taşıyıcı belirteç olarak bir anahtarla). Claude Code’da:",
+ "the key": "anahtar"
 }

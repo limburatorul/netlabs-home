@@ -702,5 +702,8 @@
  "a day": "1 天",
  "a year": "1 年",
  "never: always signed in": "從不：始終保持登入",
- "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "適用於此瀏覽器以及所有其他已登入的瀏覽器。「始終」會保持登入，直到瀏覽器登出或密碼變更：只在僅你使用的裝置上選擇。"
+ "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "適用於此瀏覽器以及所有其他已登入的瀏覽器。「始終」會保持登入，直到瀏覽器登出或密碼變更：只在僅你使用的裝置上選擇。",
+ "Claude, or another app that speaks MCP, reads and manages this filter at": "Claude 或其他支援 MCP 的應用程式可在以下位址讀取和管理此篩選器：",
+ "with a key as its bearer token. In Claude Code:": "（以金鑰作為持有人權杖）。在 Claude Code 中：",
+ "the key": "金鑰"
 }

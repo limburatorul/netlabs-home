@@ -769,6 +769,10 @@ api.MapPost("/import/adguard", async (RulesRequest r) =>
     r.Text is null || r.Text.Length > 4_000_000 ? Results.BadRequest(new { error = "The file is text of up to 4 MB." })
     : await AdGuardImport.Run(r.Text, dns, store) is { } said ? Results.Ok(new { said }) : Results.BadRequest(new { error = "That doesn't read as an AdGuardHome.yaml." }));
 
+// Claude's connector (MCP over Streamable HTTP), signed in with a key like the rest of the API: Mcp.cs.
+// (The return type said, or a lambda of HttpContext alone is taken for a RequestDelegate and its answer dropped.)
+api.MapPost("/mcp", Task<IResult> (HttpContext ctx) => Mcp.Answer(ctx, store.WebPort, version));
+
 api.MapGet("/keys", () => Results.Ok(store.Config.ApiKeys.Select(k => new { name = k.Name, created = k.Created })));
 api.MapPost("/keys", (KeyRequest r) =>
 {

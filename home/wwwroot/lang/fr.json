@@ -702,5 +702,8 @@
  "a day": "un jour",
  "a year": "un an",
  "never: always signed in": "jamais : toujours connecté",
- "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "Pour ce navigateur et tous les autres connectés. « Toujours » garde un navigateur connecté jusqu’à ce qu’il se déconnecte ou que le mot de passe change : à choisir seulement sur des appareils à vous seul."
+ "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "Pour ce navigateur et tous les autres connectés. « Toujours » garde un navigateur connecté jusqu’à ce qu’il se déconnecte ou que le mot de passe change : à choisir seulement sur des appareils à vous seul.",
+ "Claude, or another app that speaks MCP, reads and manages this filter at": "Claude, ou une autre application qui parle MCP, lit et gère ce filtre à l’adresse",
+ "with a key as its bearer token. In Claude Code:": "avec une clé comme jeton porteur. Dans Claude Code :",
+ "the key": "la clé"
 }

@@ -22,6 +22,8 @@ Page, screenshots and guides: https://protagonistlabs.app/netlabs-home/
   Dashboard. Word of new devices, requests and the week's numbers to ntfy, a webhook or mail.
 - **Dashboard and query log**: queries, blocked, top devices, names, lists and upstream servers, for today, 7, 30 or
   90 days; every query with its device and the reason, kept from none to a year. Prometheus metrics.
+- **Claude's connector**: MCP at `/api/v1/mcp` with a key, so Claude (or any MCP client) reads the numbers and the log
+  and makes changes when asked: block a service for a profile, answer a request, allow a site.
 - **Upstream**: DNS over HTTPS or TLS, plain DNS, or `recursive` (from the root servers down, no provider); every
   server at once, fallback servers, kept answers given while they are asked again.
 - **Encrypted DNS for your devices** over DNS over TLS and DNS over HTTPS, with your certificate or one from Let's

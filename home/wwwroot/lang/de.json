@@ -702,5 +702,8 @@
  "a day": "einem Tag",
  "a year": "einem Jahr",
  "never: always signed in": "nie: immer angemeldet",
- "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "Für diesen Browser und jeden anderen angemeldeten. „Immer“ hält einen Browser angemeldet, bis er sich abmeldet oder das Passwort geändert wird: nur auf Geräten wählen, die nur Ihnen gehören."
+ "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "Für diesen Browser und jeden anderen angemeldeten. „Immer“ hält einen Browser angemeldet, bis er sich abmeldet oder das Passwort geändert wird: nur auf Geräten wählen, die nur Ihnen gehören.",
+ "Claude, or another app that speaks MCP, reads and manages this filter at": "Claude oder eine andere App, die MCP spricht, liest und verwaltet diesen Filter unter",
+ "with a key as its bearer token. In Claude Code:": "mit einem Schlüssel als Bearer-Token. In Claude Code:",
+ "the key": "der Schlüssel"
 }

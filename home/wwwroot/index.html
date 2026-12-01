@@ -471,6 +471,8 @@
         <h3>Keys for Net Labs</h3>
         <p class="muted">Net Labs, on Windows or Linux, manages this filter from its own window with a key. Make one for each PC, paste it there, and remove it here to take that PC's access away.
           A key also lets Prometheus read the numbers, at <code>/api/v1/metrics</code> with the key as its bearer token.</p>
+        <p class="muted">Claude, or another app that speaks MCP, reads and manages this filter at <code>http://<span class="here"></span>/api/v1/mcp</code> with a key as its bearer token. In Claude Code:
+          <code>claude mcp add --transport http netlabs-home http://<span class="here"></span>/api/v1/mcp --header "Authorization: Bearer <i>the key</i>"</code></p>
         <form id="key-form" class="row">
           <input id="key-name" placeholder="The PC it is for" maxlength="60" required aria-label="Name of the new key">
           <button class="primary" type="submit">Make a key</button>

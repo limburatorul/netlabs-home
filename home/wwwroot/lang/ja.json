@@ -702,5 +702,8 @@
  "a day": "1 日",
  "a year": "1 年",
  "never: always signed in": "しない: 常にサインイン",
- "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "このブラウザーと、サインイン中の他のすべてのブラウザーに適用されます。「常に」は、サインアウトするかパスワードが変わるまでサインインしたままにします。自分だけが使うデバイスでのみ選んでください。"
+ "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "このブラウザーと、サインイン中の他のすべてのブラウザーに適用されます。「常に」は、サインアウトするかパスワードが変わるまでサインインしたままにします。自分だけが使うデバイスでのみ選んでください。",
+ "Claude, or another app that speaks MCP, reads and manages this filter at": "Claude など MCP に対応したアプリは、次のアドレスでこのフィルターを読み取り、管理できます:",
+ "with a key as its bearer token. In Claude Code:": "(キーをベアラー トークンとして使用)。Claude Code では:",
+ "the key": "キー"
 }

@@ -702,5 +702,8 @@
  "a day": "день",
  "a year": "год",
  "never: always signed in": "никогда: всегда в системе",
- "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "Для этого браузера и всех остальных, где выполнен вход. «Всегда» сохраняет вход, пока браузер не выйдет или не сменится пароль: выбирайте только на устройствах, которыми пользуетесь только вы."
+ "For this browser and every other one signed in. Always keeps a browser signed in until it signs out or the password changes: choose it only on devices that are yours alone.": "Для этого браузера и всех остальных, где выполнен вход. «Всегда» сохраняет вход, пока браузер не выйдет или не сменится пароль: выбирайте только на устройствах, которыми пользуетесь только вы.",
+ "Claude, or another app that speaks MCP, reads and manages this filter at": "Claude или другое приложение с поддержкой MCP читает этот фильтр и управляет им по адресу",
+ "with a key as its bearer token. In Claude Code:": "с ключом в качестве токена носителя. В Claude Code:",
+ "the key": "ключ"
 }
