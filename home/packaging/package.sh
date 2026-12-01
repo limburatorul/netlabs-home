@@ -36,11 +36,14 @@ lay_out() {
 # Net Labs Home's update, run by netlabs-home-update.timer once a day: the newest netlabs-home from its own repository,
 # nothing else. Turn it off with: sudo systemctl disable --now netlabs-home-update.timer
 set -eu
+# Quiet for the timer; in a terminal (sudo netlabs-home up) what apt or dnf is doing is shown: on a slow disk an
+# update takes minutes, and with nothing said it looks stuck.
+if [ -t 1 ]; then apt_quiet=-q dnf_quiet=; else apt_quiet=-qq dnf_quiet=-q; fi
 if command -v apt-get >/dev/null && [ -f /etc/apt/sources.list.d/netlabs-home.sources ]; then
     apt-get update -qq -o Dir::Etc::SourceList=/etc/apt/sources.list.d/netlabs-home.sources -o Dir::Etc::SourceParts=- -o APT::Get::List-Cleanup=0
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --only-upgrade netlabs-home
+    DEBIAN_FRONTEND=noninteractive apt-get install -y $apt_quiet --only-upgrade netlabs-home
 elif command -v dnf >/dev/null && [ -f /etc/yum.repos.d/netlabs-home.repo ]; then
-    dnf upgrade -y -q --refresh --disablerepo='*' --enablerepo=netlabs-home netlabs-home
+    dnf upgrade -y $dnf_quiet --refresh --disablerepo='*' --enablerepo=netlabs-home netlabs-home
 else
     echo "Net Labs Home: no repository of its own on this system (installed by hand?); nothing to update from"
 fi

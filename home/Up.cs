@@ -44,12 +44,14 @@ static class Up
             Console.Error.WriteLine("Updating needs root:\n\n  sudo netlabs-home up\n");
             return 1;
         }
-        Console.WriteLine($"Net Labs Home {version}: looking for a newer version…");
+        Console.WriteLine($"Net Labs Home {version}: looking for a newer version… (on a slow disk the install takes a few minutes: let it finish)");
         using var update = Process.Start(Script);   // in this terminal: what apt or dnf says is seen
         update.WaitForExit();
         if (update.ExitCode != 0)
         {
             Console.Error.WriteLine("The update didn't go through: what went wrong is above.");
+            Console.Error.WriteLine("If it says a lock is held, another update or install is still at work (or was stopped with Ctrl+Z: bring it back");
+            Console.Error.WriteLine("with fg): let it finish, then run this again.");
             return update.ExitCode;
         }
         // the file on disk is the new version's now, if there was one: asked what it is
