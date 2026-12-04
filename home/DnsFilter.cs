@@ -737,6 +737,9 @@ public sealed class DnsFilter(Store store) : BackgroundService
             found = c.Profiles.RemoveAll(p => p.Id == id) > 0;
             foreach (var key in c.Devices.Where(d => d.Value == id).Select(d => d.Key).ToList()) c.Devices.Remove(key);
             foreach (var d in c.Encrypted.Away.Where(d => d.Profile == id)) d.Profile = null;
+            // A style or script that was for this profile alone is turned off, not left for everyone: "no profiles" means
+            // every device, and what was meant for the Kids must not land in every browser of the home.
+            foreach (var s in c.Scripts.Where(s => s.Profiles.Remove(id) && s.Profiles.Count == 0)) s.Enabled = false;
         });
         if (found) Reload();
         return found;
@@ -1021,6 +1024,9 @@ public sealed class DnsFilter(Store store) : BackgroundService
                 || b.Profiles.Any(p => p is not { Id.Length: > 0 and <= 20, Name.Length: > 0 and <= 60, Policy: not null }) || b.Profiles.Select(p => p.Id).Distinct().Count() != b.Profiles.Count
                 || b.Devices.Any(d => d.Key.Length is 0 or > 45 || b.Profiles.All(p => p.Id != d.Value)))
             return "The backup's profiles and services don't read.";
+        if (b.Scripts is not { Count: <= PageScripts.MaxCount } || b.Scripts.Any(s => s is not { Id.Length: > 0 and <= 20 } || PageScripts.Problem(s, b.Profiles.Select(p => p.Id)) is not null)
+                || b.Scripts.Select(s => s.Id).Distinct().Count() != b.Scripts.Count)
+            return "The backup's styles and scripts for pages don't read.";
         var known = Services.BuiltIn.Select(s => s.Id).Concat(b.CustomServices.Select(s => s.Id)).ToHashSet();
         if (b.Profiles.Select(p => p.Policy).Append(b.Home).Any(p => p.Problem(known.Contains) is not null)) return "The backup's blocked services and hours don't read.";
         if (ParseForwards(b.Forwards).Error is { } route) return "The backup's names asked of another server: " + route;

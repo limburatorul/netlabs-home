@@ -43,6 +43,7 @@
     <a href="#dashboard" data-page="dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="8" rx="2"/><rect x="13.5" y="3.5" width="7" height="5" rx="2"/><rect x="13.5" y="11.5" width="7" height="9" rx="2"/><rect x="3.5" y="14.5" width="7" height="6" rx="2"/></svg>Dashboard</a>
     <a href="#filters" data-page="filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.2 7.4v5.4l-3.6 1.9v-7.3z"/></svg>Filters</a>
     <a href="#services" data-page="services"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/></svg>Blocked services</a>
+    <a href="#scripts" data-page="scripts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7.5-4.5 4.5L8 16.5M16 7.5l4.5 4.5-4.5 4.5M13.6 5.5l-3.2 13"/></svg>Page scripts</a>
     <a href="#log" data-page="log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5h12M8 12h12M8 17.5h12"/><circle cx="4" cy="6.5" r=".9"/><circle cx="4" cy="12" r=".9"/><circle cx="4" cy="17.5" r=".9"/></svg>Query log</a>
     <a href="#clients" data-page="clients"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="13" height="9.5" rx="2"/><path d="M7 18h5M9.5 14v4"/><rect x="16.5" y="9" width="5" height="10.5" rx="1.6"/></svg>Clients</a>
     <a href="#settings" data-page="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</a>
@@ -347,6 +348,47 @@
         </label>
         <p class="error" id="own-error" role="alert"></p>
         <button class="primary" type="submit">Add the service</button>
+      </form>
+    </section>
+
+    <section id="page-scripts" data-title="Page scripts" hidden>
+      <h2>Page scripts</h2>
+      <p class="muted">Styles and scripts for the pages your browsers open, kept here and sent to every browser at home that has Net Labs' extension with this server's address in its options:
+        to all of them, or only to the devices of the profiles you pick. DNS can't change what is on a page; these can: hide a site's Shorts, calm its colours, skip what a list can't block.</p>
+      <div class="card">
+        <h3>What is sent</h3>
+        <p class="muted" id="scripts-empty">Nothing yet. Add a style or a script below.</p>
+        <ul id="scripts" class="list"></ul>
+        <p class="muted">A browser takes them only once <b>Run the styles and scripts this Net Labs Home sends</b> is turned on in the extension's options. It then shows this server's key; here it is
+          <code id="scripts-key"></code>: the two are the same, or someone else is answering in this server's place.</p>
+      </div>
+      <div class="card">
+        <h3>Scriptlets</h3>
+        <p class="muted">Small ready-made fixes that come inside the extension: one turns off a site's own switch for ads, another stops the script that looks for an ad blocker. Each is started by a line among the custom rules, on the Filters page, like this one:</p>
+        <p><code>example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')</code></p>
+        <p class="muted">Lines written for AdGuard or uBlock Origin work as they are, where the extension has the scriptlet they name; its options list the ones it doesn't have.</p>
+      </div>
+      <form class="card" id="script-form">
+        <h3 id="script-title">Add a style or a script</h3>
+        <p class="muted">A script sees everything on the pages it runs on, what is typed there included. Add only what you have read, or trust whoever wrote it.</p>
+        <div class="row ports">
+          <label class="inline">Kind <select id="script-kind"><option value="style">Style (CSS)</option><option value="script">Script (JavaScript, a userscript)</option></select></label>
+          <label class="inline">Name <input id="script-name" maxlength="80" placeholder="From the script's own @name when left empty"></label>
+        </div>
+        <label>Where it runs <span class="muted">(one site a line: example.com, a pattern like https://*.example.com/*, or * for every site; empty for a script: what its own @match lines say)</span>
+          <textarea id="script-sites" rows="2" spellcheck="false" placeholder="youtube.com"></textarea>
+        </label>
+        <fieldset class="for">
+          <legend>For</legend>
+          <label class="check"><input type="checkbox" id="script-all" checked> Every device</label>
+          <div id="script-profiles" class="svc-grid"></div>
+        </fieldset>
+        <label>Its code
+          <textarea id="script-code" rows="14" spellcheck="false" placeholder="/* a style */&#10;ytd-rich-shelf-renderer[is-shorts] { display: none !important; }"></textarea>
+        </label>
+        <p class="error" id="script-error" role="alert"></p>
+        <p class="ok" id="script-ok" role="status"></p>
+        <div class="row"><button class="primary" type="submit" id="script-save">Add it</button><button type="button" id="script-cancel" hidden>Cancel</button></div>
       </form>
     </section>
 

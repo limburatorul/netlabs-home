@@ -22,6 +22,52 @@ static class SelfTest
         Check(day.Covers(new DateTime(2026, 11, 30, 16, 0, 0)) && !day.Covers(new DateTime(2026, 11, 30, 19, 0, 0)) && !day.Covers(new DateTime(2026, 12, 2, 17, 0, 0)), "afternoon hours on their days");
         Check(!new Hours { From = "7pm", To = "x" }.Reads && !new Hours { Days = [7] }.Reads && night.Reads, "hours that don't read are refused");
 
+        // Styles and scripts for pages: what is kept, who gets it, and the signature the browsers check
+        const string userscript = "// ==UserScript==\n// @name  calm video\n// @match https://www.youtube.com/*\n// @include *://m.youtube.com/*\n// ==/UserScript==\nconsole.log(1)";
+        Check(PageScripts.Header(userscript, "match").SequenceEqual(["https://www.youtube.com/*"]) && PageScripts.Header(userscript, "name").First() == "calm video"
+              && !PageScripts.Header("// @match x", "match").Any(), "a userscript's header lines are read, only inside its header");
+        var named = new PageScript { Code = userscript };
+        Check(PageScripts.Problem(named, []) is null && named.Name == "calm video", "a script takes its name and its sites from its own header");
+        Check(PageScripts.Problem(new PageScript { Name = "x", Code = "alert(1)" }, []) is not null, "a script that names no site, with none given, is refused");
+        Check(PageScripts.Problem(new PageScript { Name = "x", Kind = PageScript.Style, Code = "a{}" }, []) is not null
+              && PageScripts.Problem(new PageScript { Name = "x", Kind = PageScript.Style, Code = "a{}", Sites = "*" }, []) is null, "a style says which sites it is for, * for all");
+        var tidy = new PageScript { Name = " a\tname ", Kind = PageScript.Style, Code = "a{}", Sites = " example.com \n\nhttps://*.example.org/*\nexample.com", Profiles = ["kids", "kids", "home"] };
+        Check(PageScripts.Problem(tidy, ["kids"]) is null && tidy.Sites == "example.com\nhttps://*.example.org/*" && tidy.Profiles.Count == 2 && tidy.Name == "a name", "sites one a line, profiles once each, the name without control characters");
+        Check(PageScripts.Problem(new PageScript { Name = "x", Kind = PageScript.Style, Code = "a{}", Sites = "not a site!" }, []) is not null
+              && PageScripts.Problem(new PageScript { Name = "x", Kind = PageScript.Style, Code = "a{}", Sites = "*", Profiles = ["gone"] }, ["kids"]) is not null
+              && PageScripts.Problem(new PageScript { Name = "x", Kind = "exe", Code = "a", Sites = "*" }, []) is not null
+              && PageScripts.Problem(new PageScript { Name = "x", Kind = PageScript.Style, Code = new string('a', PageScripts.MaxCode + 1), Sites = "*" }, []) is not null,
+              "a site that doesn't read, a profile that isn't there, another kind and code over 512 KB are refused");
+        var withScripts = new Config
+        {
+            CustomRules = "||ads.example^\nexample.com##.banner\nexample.com#%#//scriptlet('set-constant', 'ads', 'false')",
+            Profiles = [new Profile { Id = "kids", Name = "Kids" }],
+            Scripts =
+            [
+                new() { Id = "a", Name = "All", Kind = PageScript.Style, Code = "a{}", Sites = "*" },
+                new() { Id = "k", Name = "kids only", Kind = PageScript.Style, Code = "b{}", Sites = "*", Profiles = ["kids"] },
+                new() { Id = "h", Name = "home only", Kind = PageScript.Style, Code = "c{}", Sites = "*", Profiles = [PageScript.Home] },
+                new() { Id = "o", Name = "Off", Kind = PageScript.Style, Code = "d{}", Sites = "*", Enabled = false },
+            ],
+        };
+        string forKids = PageScripts.For(withScripts, "kids", "Tablet", new DateTime(2026, 12, 4)), forHome = PageScripts.For(withScripts, null, "PC", new DateTime(2026, 12, 4));
+        Check(forKids.Contains("\"All\"") && forKids.Contains("kids only") && !forKids.Contains("home only") && !forKids.Contains("\"Off\"") && forKids.Contains("\"profile\":\"Kids\""), "a device in a profile gets what is for everyone and for its profile");
+        Check(forHome.Contains("\"All\"") && forHome.Contains("home only") && !forHome.Contains("kids only") && forHome.Contains("\"profile\":null"), "a device in none gets what is for everyone and for the home");
+        Check(forHome.Contains(".banner") && forHome.Contains("scriptlet") && !forHome.Contains("ads.example^"), "the rules for the browsers go along, the DNS ones don't");
+        string keys = Path.Combine(Path.GetTempPath(), "nlh-selftest-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(keys);
+        try
+        {
+            var signer = new ScriptSigner(keys);
+            string signature = signer.Sign(forKids);
+            Check(ScriptSigner.Verify(signer.PublicKey, forKids, signature) && !ScriptSigner.Verify(signer.PublicKey, forKids + " ", signature), "the signature holds for the text signed and no other");
+            Check(new ScriptSigner(keys).PublicKey == signer.PublicKey && signer.Fingerprint.Length == 19, "the key is kept: the same after a restart");
+            var other = Path.Combine(keys, "other");
+            Directory.CreateDirectory(other);
+            Check(!ScriptSigner.Verify(new ScriptSigner(other).PublicKey, forKids, signature), "another server's key doesn't pass for this one's");
+        }
+        finally { Directory.Delete(keys, recursive: true); }
+
         // Services and safe search
         Check(Services.Of("m.youtube.com")?.Id == "youtube" && Services.Of("youtube.com")?.Id == "youtube", "YouTube's names are YouTube");
         Check(Services.Of("example.com") is null && Services.Of("notyoutube.com") is null, "other names are no service");

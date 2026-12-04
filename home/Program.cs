@@ -122,7 +122,8 @@ app.Use(async (ctx, next) =>
     var path = ctx.Request.Path;
     if (!path.StartsWithSegments("/api")) { await next(); return; }
     // /ask is for any device at home, signed in or not: what was blocked for it, and a way to ask for it
-    bool open = path == "/api/v1/ping" || path == "/api/v1/setup" || path == "/api/v1/login" || path == "/api/v1/ask";
+    // /scripts/mine too: the styles and scripts for the asking device's browser, which has no key
+    bool open = path == "/api/v1/ping" || path == "/api/v1/setup" || path == "/api/v1/login" || path == "/api/v1/ask" || path == "/api/v1/scripts/mine";
     bool byKey = ctx.Request.Headers.Authorization.ToString() is { } auth && auth.StartsWith("Bearer ", StringComparison.Ordinal)
                  && store.CheckKey(auth[7..].Trim());
     string? session = byKey ? null : ctx.Request.Cookies[Cookie] is { } t ? TokenKey(t) : null;
@@ -776,6 +777,51 @@ api.MapPost("/import/adguard", async (RulesRequest r) =>
 // (The return type said, or a lambda of HttpContext alone is taken for a RequestDelegate and its answer dropped.)
 api.MapPost("/mcp", Task<IResult> (HttpContext ctx) => Mcp.Answer(ctx, store.WebPort, version));
 
+// ---------------- styles and scripts for pages, sent to the home's browsers (PageScripts.cs) ----------------
+
+var signer = new ScriptSigner(Store.Folder);
+api.MapGet("/scripts", () => Results.Ok(store.Read(c => new
+{
+    key = signer.Fingerprint,   // for the page to show: what the extension's options show for this server
+    scripts = c.Scripts.Select(s => new { id = s.Id, name = s.Name, kind = s.Kind, sites = s.Sites, enabled = s.Enabled, profiles = s.Profiles, updated = s.Updated, code = s.Code }).ToList(),
+})));
+// A new one (no id), or one changed whole.
+IResult SaveScript(string? id, ScriptRequest r)
+{
+    var s = new PageScript { Name = r.Name ?? "", Kind = r.Kind ?? "", Code = r.Code ?? "", Sites = r.Sites ?? "", Enabled = r.Enabled ?? true, Profiles = [.. r.Profiles ?? []], Updated = DateTime.Now };
+    string? problem = null;
+    bool found = true;
+    store.Change(c =>
+    {
+        problem = PageScripts.Problem(s, c.Profiles.Select(p => p.Id));
+        if (problem is not null) return;
+        if (id is null)
+        {
+            if (c.Scripts.Count >= PageScripts.MaxCount) { problem = "Up to 200 styles and scripts."; return; }
+            s.Id = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4));
+            c.Scripts.Add(s);
+        }
+        else if (c.Scripts.FindIndex(x => x.Id == id) is >= 0 and var at) { s.Id = id; c.Scripts[at] = s; }
+        else found = false;
+    });
+    return problem is not null ? Results.BadRequest(new { error = problem }) : found ? Results.Ok(new { id = s.Id, name = s.Name }) : Results.NotFound();
+}
+api.MapPost("/scripts", (ScriptRequest r) => SaveScript(null, r));
+api.MapPut("/scripts/{id}", (string id, ScriptRequest r) => SaveScript(id, r));
+api.MapDelete("/scripts/{id}", (string id) =>
+{
+    bool found = false;
+    store.Change(c => found = c.Scripts.RemoveAll(s => s.Id == id) > 0);
+    return found ? Results.Ok(new { ok = true }) : Results.NotFound();
+});
+// What the asking device's browser gets (Net Labs' extension): open to the home network, as /ask is, and signed.
+api.MapGet("/scripts/mine", (HttpContext ctx) =>
+{
+    var who = Caller(ctx);
+    string payload = store.Read(c => PageScripts.For(c, dns.ProfileOf(who), dns.NameOf(who.ToString()) ?? who.ToString(), DateTime.Now));
+    return Results.Ok(new { payload, signature = signer.Sign(payload), key = signer.PublicKey });
+});
+
 api.MapGet("/keys", () => Results.Ok(store.Config.ApiKeys.Select(k => new { name = k.Name, created = k.Created })));
 api.MapPost("/keys", (KeyRequest r) =>
 {
@@ -829,6 +875,7 @@ void SaveSessions()
 }
 
 record SetupRequest(string? Password);
+record ScriptRequest(string? Name, string? Kind, string? Code, string? Sites, bool? Enabled, string[]? Profiles);
 record SessionRequest(int Days);
 record LoginRequest(string? Password, string? Code);
 record CodeRequest(string? Code, string? Password);

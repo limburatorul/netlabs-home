@@ -87,6 +87,8 @@ public sealed class Config
     public List<string> BlockedClients { get; set; } = [];
     /// <summary>Filter lists that are not for everyone: only the profiles that pick them (by their addresses).</summary>
     public HashSet<string> ProfileLists { get; set; } = [];
+    /// <summary>Styles and scripts for the pages the home's browsers open, sent to Net Labs' extension (PageScripts.cs).</summary>
+    public List<PageScript> Scripts { get; set; } = [];
     const string HaGeZi = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/";
 }
 

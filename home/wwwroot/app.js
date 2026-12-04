@@ -67,7 +67,7 @@ function go() {
     if (a.dataset.page === known) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
   document.title = t('{0} · Net Labs Home', $('page-' + known).dataset.title);
-  ({ dashboard: loadDashboard, filters: loadLists, services: loadPolicy, log: loadLog, clients: loadClients, settings: loadSettings })[known]?.()
+  ({ dashboard: loadDashboard, filters: loadLists, services: loadPolicy, scripts: loadScripts, log: loadLog, clients: loadClients, settings: loadSettings })[known]?.()
     ?.catch(x => console.warn(x.message));
 }
 window.addEventListener('hashchange', () => { if (!$('app').hidden) go(); });
@@ -378,8 +378,8 @@ $('update-all').addEventListener('click', async () => {
 });
 
 // The browsers' rules (host##selector, and #@#, #?#, #$#) among the custom rules, by site, each with Remove. DNS skips them;
-// Net Labs' extension reads them from here and hides those parts of pages.
-const COSMETIC = /^([^#\s]*)(##|#@#|#\?#|#\$#)(.+)$/;
+// Net Labs' extension reads them from here and hides those parts of pages. Not host##+js(…): that one starts a scriptlet.
+const COSMETIC = /^([^#\s]*)(##(?!\+js\()|#@#|#\?#|#\$#)(.+)$/;
 function showHidden(text) {
   const bySite = new Map();
   for (const line of text.split(/\r?\n/).map(l => l.trim())) {
@@ -812,6 +812,90 @@ $('key-form').addEventListener('submit', async e => {
 });
 
 const loadSettings = () => Promise.all([loadKeys(), loadEncrypted(), loadDhcp(), loadNotify(), loadAccess(), loadFollow(), loadAcme(), loadIpv6()]);
+
+// ---------------- Page scripts: styles and scripts sent to the home's browsers ----------------
+
+let scriptEdited = null;   // the one in the form, when it is being changed; null: a new one
+let scriptProfiles = [];   // {id, name}, the home first
+
+async function loadScripts() {
+  const [d, p] = await Promise.all([call('GET', '/scripts'), call('GET', '/profiles')]);
+  scriptProfiles = [{ id: 'home', name: t('The home (devices in no profile)') }, ...p.profiles.map(x => ({ id: x.id, name: x.name }))];
+  say('scripts-key', d.key);
+  $('scripts-empty').hidden = d.scripts.length > 0;
+  const whom = s => s.profiles.length ? s.profiles.map(id => scriptProfiles.find(x => x.id === id)?.name ?? id).join(', ') : t('Every device');
+  $('scripts').replaceChildren(...d.scripts.map(s => {
+    const li = el('li'), text = el('span'), name = el('b'), about = el('small');
+    name.textContent = s.name;
+    const sites = s.sites ? s.sites.split('\n').join(', ') : t("its own @match lines");
+    about.textContent = `${s.kind === 'style' ? t('Style') : t('Script')} · ${sites} · ${whom(s)}`;
+    text.append(name, about);
+    const on = el('label', null, 'check'), box = el('input');
+    box.type = 'checkbox'; box.checked = s.enabled;
+    box.setAttribute('aria-label', t('Send {0}', s.name));
+    box.addEventListener('change', async () => {
+      try { await call('PUT', '/scripts/' + s.id, { ...s, enabled: box.checked }); } catch (x) { say('script-error', x.message); }
+      loadScripts();
+    });
+    on.append(box, ' ', t('Sent'));
+    const edit = el('button', 'Change');
+    edit.addEventListener('click', () => editScript(s));
+    const remove = el('button', 'Remove');
+    remove.setAttribute('aria-label', t('Remove {0}', s.name));
+    remove.addEventListener('click', async () => {
+      if (!confirm(t('Remove "{0}"? The browsers stop running it within minutes.', s.name))) return;
+      try { await call('DELETE', '/scripts/' + s.id); } catch (x) { say('script-error', x.message); }
+      if (scriptEdited === s.id) editScript(null);
+      loadScripts();
+    });
+    const buttons = el('div', null, 'row'); buttons.append(on, edit, remove);
+    li.append(text, buttons);
+    return li;
+  }));
+  if (scriptEdited === null) fillScriptProfiles([]);
+}
+
+function fillScriptProfiles(picked) {
+  $('script-all').checked = picked.length === 0;
+  $('script-profiles').hidden = picked.length === 0;
+  $('script-profiles').replaceChildren(...scriptProfiles.map(p => {
+    const label = el('label', null, 'check'), box = el('input');
+    box.type = 'checkbox'; box.value = p.id; box.checked = picked.includes(p.id);
+    label.append(box, ' ', p.name);
+    return label;
+  }));
+}
+
+// The form filled with one to change, or emptied for a new one.
+function editScript(s) {
+  scriptEdited = s?.id ?? null;
+  say('script-error'); say('script-ok');
+  say('script-title', s ? 'Change it' : 'Add a style or a script');
+  say('script-save', s ? 'Save it' : 'Add it');
+  $('script-cancel').hidden = !s;
+  $('script-kind').value = s?.kind ?? 'style';
+  $('script-name').value = s?.name ?? '';
+  $('script-sites').value = s?.sites ?? '';
+  $('script-code').value = s?.code ?? '';
+  fillScriptProfiles(s?.profiles ?? []);
+  if (s) $('script-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+$('script-all').addEventListener('change', () => { $('script-profiles').hidden = $('script-all').checked; });
+$('script-cancel').addEventListener('click', () => editScript(null));
+$('script-form').addEventListener('submit', async e => {
+  e.preventDefault(); say('script-error'); say('script-ok');
+  const profiles = $('script-all').checked ? [] : [...$('script-profiles').querySelectorAll('input:checked')].map(b => b.value);
+  if (!$('script-all').checked && !profiles.length) { say('script-error', 'Pick the profiles it is for, or Every device.'); return; }
+  const body = { kind: $('script-kind').value, name: $('script-name').value, sites: $('script-sites').value, code: $('script-code').value, profiles, enabled: true };
+  try {
+    const was = scriptEdited;
+    const r = was ? await call('PUT', '/scripts/' + was, body) : await call('POST', '/scripts', body);
+    editScript(null);
+    say('script-ok', was ? t('Saved {0}. The browsers take it within minutes.', r.name) : t('Added {0}. The browsers take it within minutes.', r.name));
+    loadScripts();
+  } catch (x) { say('script-error', x.message); }
+});
 
 // ---------------- Let's Encrypt ----------------
 

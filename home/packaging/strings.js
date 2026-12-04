@@ -8,8 +8,8 @@ const fs = require('fs'), path = require('path');
 const www = path.join(__dirname, '..', 'wwwroot'), home = path.join(__dirname, '..');
 const keys = new Set();
 // not a {{value}} the server puts in the page for blocked names: that page's script says those sentences through t()
-// nor a command shown to be copied (claude mcp add --transport…): its words are the same in every language
-const add = s => { s = s.replace(/\s+/g, ' ').trim(); if (/[A-Za-z]{2}/.test(s) && !/^(https?:|\/|#|\.)/.test(s) && !/ --\w/.test(s) && !s.includes('{{')) keys.add(s); };
+// nor a command shown to be copied (claude mcp add --transport…) or a bare site name (youtube.com): the same in every language
+const add = s => { s = s.replace(/\s+/g, ' ').trim(); if (/[A-Za-z]{2}/.test(s) && !/^(https?:|\/|#|\.)/.test(s) && !/ --\w/.test(s) && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(s) && !s.includes('{{')) keys.add(s); };
 const decode = s => s.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
 
 // the pages: every text between tags, and the attributes the page translates

@@ -190,6 +190,13 @@ input.switch:checked::before { transform: translateX(16px); }
 .key-new { margin-top: 12px; padding: 12px 14px; border-radius: 16px; background: var(--well); border: 1px solid var(--hairline); }
 .key-new p { margin: 0 0 6px; }
 .key-new code { word-break: break-all; user-select: all; }
+/* Page scripts: who a style or script is for */
+fieldset.for { border: 0; padding: 0; margin: 14px 0; }
+fieldset.for legend { padding: 0; color: var(--text1); font-weight: 500; margin-bottom: 6px; }
+#scripts li small { color: var(--text2); }
+#scripts .row { flex: none; }
+#scripts-key { user-select: all; }
+#script-form .ports > label:last-child, #script-name { flex: 1; }
 /* the command that updates this copy: one click takes all of it */
 #update-command { font-size: 14px; user-select: all; overflow-wrap: anywhere; }
 label.inline { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 400; color: var(--text2); }

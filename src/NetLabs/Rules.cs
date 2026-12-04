@@ -73,7 +73,8 @@ public sealed class Rules
     void AddLine(string line, string list)
     {
         if (line.Length == 0 || line[0] is '!' or '#' or '[') return;   // comments, and "[Adblock Plus 2.0]" headers
-        if (line.Contains("##") || line.Contains("#@#") || line.Contains("#?#") || line.Contains("#$#")) { Skipped++; return; }   // browser cosmetic rules
+        // rules for browsers, not for DNS: what is hidden in pages, and scriptlets (#%#)
+        if (line.Contains("##") || line.Contains("#@#") || line.Contains("#?#") || line.Contains("#$#") || line.Contains("#%#")) { Skipped++; return; }
 
         bool allow = line.StartsWith("@@", StringComparison.Ordinal);
         if (allow) line = line[2..];
