@@ -749,5 +749,6 @@
  "Scriptlets": "小脚本",
  "Small ready-made fixes that come inside the extension: one turns off a site's own switch for ads, another stops the script that looks for an ad blocker. Each is started by a line among the custom rules, on the Filters page, like this one:": "扩展自带的小型现成修复：有的关闭网站自身的广告开关，有的阻止检测广告拦截器的脚本。每一个都由“过滤器”页面自定义规则中的一行启动，例如：",
  "Lines written for AdGuard or uBlock Origin work as they are, where the extension has the scriptlet they name; its options list the ones it doesn't have.": "为 AdGuard 或 uBlock Origin 编写的行可以原样使用，只要扩展包含其中指定的小脚本；扩展没有的会列在其选项中。",
- "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')": "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')"
+ "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')": "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')",
+ "Close": "关闭"
 }

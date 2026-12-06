@@ -38,7 +38,7 @@
     <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
     <!-- the builds and the packaging scripts live beside the project: not part of it -->
     <DefaultItemExcludes>$(DefaultItemExcludes);dist/**;packaging/**</DefaultItemExcludes>
-    <Version>1.9.0</Version>
+    <Version>1.9.1</Version>
     <Product>Net Labs Home</Product>
     <Company>Protagonist Labs</Company>
     <Copyright>Copyright (c) 2026 Protagonist Labs</Copyright>
@@ -59,6 +59,7 @@
     <Compile Include="..\src\NetLabs\FilterList.cs" Link="Engine\FilterList.cs" />
     <Compile Include="..\src\NetLabs\Upstream.cs" Link="Engine\Upstream.cs" />
     <Compile Include="..\src\NetLabs\DnsCache.cs" Link="Engine\DnsCache.cs" />
+    <Compile Include="..\src\NetLabs\PageCode.cs" Link="Engine\PageCode.cs" />
   </ItemGroup>
 
   <!-- The interface is four files inside the binary, served by Program.cs: nothing to install beside it. -->

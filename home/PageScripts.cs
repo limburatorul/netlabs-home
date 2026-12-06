@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
+using NetLabs;
 
 namespace NetLabsHome;
 
@@ -11,7 +11,7 @@ namespace NetLabsHome;
 /// </summary>
 public sealed class PageScript
 {
-    public const string Script = "script", Style = "style";
+    public const string Script = PageCode.Script, Style = PageCode.Style;
     /// <summary>In <see cref="Profiles"/>: the devices that are in no profile.</summary>
     public const string Home = "home";
 
@@ -31,49 +31,22 @@ public sealed class PageScript
     public DateTime Updated { get; set; }
 }
 
-public static partial class PageScripts
+public static class PageScripts
 {
-    public const int MaxCode = 512 * 1024, MaxCount = 200;
-
-    [GeneratedRegex(@"^(\*|(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*|(\*|https?|file)://(\*|(\*\.)?[a-z0-9.-]+(:\d+)?)?/\S*)$", RegexOptions.IgnoreCase)]
-    private static partial Regex Site();
+    public const int MaxCode = PageCode.MaxCode, MaxCount = PageCode.MaxCount;
 
     /// <summary>A userscript's header lines for a key: "// @match https://example.com/*" gives that address for "match".</summary>
-    public static IEnumerable<string> Header(string code, string key)
-    {
-        int start = code.IndexOf("==UserScript==", StringComparison.Ordinal), end = code.IndexOf("==/UserScript==", StringComparison.Ordinal);
-        if (start < 0 || end < start) yield break;
-        foreach (string line in code[start..end].Split('\n'))
-        {
-            string l = line.Trim().TrimStart('/').Trim();
-            if (l.StartsWith("@" + key, StringComparison.Ordinal) && l.Length > key.Length + 1 && char.IsWhiteSpace(l[key.Length + 1]))
-                yield return l[(key.Length + 1)..].Trim();
-        }
-    }
+    public static IEnumerable<string> Header(string code, string key) => PageCode.Header(code, key);
 
     /// <summary>
-    /// What is wrong with one as it was sent, in words for the page; null when it can be kept. Tidies it on the way:
-    /// the name from the script's own @name when none was given, the sites one a line, the profiles once each.
+    /// What is wrong with one as it was sent, in words for the page; null when it can be kept. Tidies it on the way
+    /// (<see cref="PageCode.Problem"/>, the same as Net Labs on a PC), and the profiles once each.
     /// </summary>
     public static string? Problem(PageScript s, IEnumerable<string> profiles)
     {
-        if (s.Kind is not (PageScript.Script or PageScript.Style)) return "It is a script or a style.";
-        if (string.IsNullOrWhiteSpace(s.Code)) return "Paste its code.";
-        if (Encoding.UTF8.GetByteCount(s.Code) > MaxCode) return "Its code is over 512 KB.";
-        s.Name = string.Concat((s.Name ?? "").Trim().Select(c => char.IsControl(c) ? ' ' : c));
-        if (s.Name.Length == 0 && s.Kind == PageScript.Script) s.Name = Header(s.Code, "name").FirstOrDefault() ?? "";
-        if (s.Name.Length is 0 or > 80) return "Give it a name of up to 80 characters.";
-
-        var sites = (s.Sites ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).Distinct().ToList();
-        if (sites.Count > 200 || sites.Any(l => l.Length > 300 || !Site().IsMatch(l)))
-            return "Where it runs is one site a line: a name like example.com, a pattern like https://*.example.com/*, or * for every site.";
-        s.Sites = string.Join('\n', sites);
-        if (sites.Count == 0)
-        {
-            if (s.Kind == PageScript.Style) return "Say which sites the style is for: a name a line, or * for every site.";
-            if (!Header(s.Code, "match").Concat(Header(s.Code, "include")).Any())
-                return "Say where the script runs: its own header names no site (no @match line).";
-        }
+        string name = s.Name, sites = s.Sites;
+        if (PageCode.Problem(s.Kind, ref name, s.Code ?? "", ref sites) is { } problem) return problem;
+        (s.Name, s.Sites) = (name, sites);
 
         var known = profiles.Append(PageScript.Home).ToHashSet();
         s.Profiles = (s.Profiles ?? []).Distinct().ToList();

@@ -749,5 +749,6 @@
  "Scriptlets": "Scriptlet’ler",
  "Small ready-made fixes that come inside the extension: one turns off a site's own switch for ads, another stops the script that looks for an ad blocker. Each is started by a line among the custom rules, on the Filters page, like this one:": "Uzantının içinde gelen küçük, hazır düzeltmeler: biri sitenin kendi reklam anahtarını kapatır, bir başkası reklam engelleyici arayan betiği durdurur. Her biri, Filtreler sayfasındaki özel kurallar arasında yer alan şunun gibi bir satırla başlatılır:",
  "Lines written for AdGuard or uBlock Origin work as they are, where the extension has the scriptlet they name; its options list the ones it doesn't have.": "AdGuard veya uBlock Origin için yazılmış satırlar, uzantıda adını verdikleri scriptlet varsa olduğu gibi çalışır; uzantı, sahip olmadıklarını seçeneklerinde listeler.",
- "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')": "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')"
+ "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')": "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')",
+ "Close": "Kapat"
 }

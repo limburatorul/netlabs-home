@@ -677,5 +677,15 @@
     <footer class="footer">Manage it from your PC too, with <a href="https://protagonistlabs.app/netlabs/" target="_blank" rel="noopener">Net Labs</a>.</footer>
   </main>
 </div>
+
+<!-- A short note at the bottom about what just happened (note() in app.js), as Net Labs' own window has. What went
+     well is said politely, what failed at once. -->
+<div id="note" class="note" hidden>
+  <svg class="went" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.6l3.2 3.2L13 4.8"/></svg>
+  <svg class="failed" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v6M8 12.6v.4"/></svg>
+  <p id="note-went" role="status"></p>
+  <p id="note-failed" role="alert"></p>
+  <button type="button" id="note-close" class="link" aria-label="Close"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+</div>
 </body>
 </html>

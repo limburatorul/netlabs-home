@@ -31,8 +31,10 @@ for (const script of ['app.js', 'ask.js', 'blocked.js']) {
 }
 // the server: messages without values in them (not $"…"), as the page shows them through t()
 // (not Mcp.cs and Up.cs: they speak to a model and to a terminal, in English)
-for (const file of fs.readdirSync(home).filter(f => f.endsWith('.cs') && f !== 'Mcp.cs' && f !== 'Up.cs')) {
-  const cs = fs.readFileSync(path.join(home, file), 'utf8').split('\n').filter(l => !/Console\.Write|^\s*\/\/|\/\/\/|LogicalName/.test(l)).join('\n');
+// (and PageCode.cs, shared with Net Labs on a PC: what is wrong with a page script, which Home's page shows too; what
+// follows its PageCode class is Net Labs' own store, whose messages Home never gives)
+for (const file of [...fs.readdirSync(home).filter(f => f.endsWith('.cs') && f !== 'Mcp.cs' && f !== 'Up.cs'), '../src/NetLabs/PageCode.cs']) {
+  const cs = fs.readFileSync(path.join(home, file), 'utf8').split('class KeptScript')[0].split('\n').filter(l => !/Console\.Write|^\s*\/\/|\/\/\/|LogicalName/.test(l)).join('\n');
   for (const m of cs.matchAll(/(?<![$@\w])"((?:[^"\\]|\\.)*)"/g)) {
     const s = m[1].replace(/\\"/g, '"');
     if (/^[A-Z][^\s]*(?: [^\s]+){1,}/.test(s) && !/[{}]|^[A-Z]+[_-]|\.(json|pem|txt|cs)\b/.test(s)) add(s);

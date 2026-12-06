@@ -76,6 +76,35 @@ const num = n => Number(n).toLocaleString(document.documentElement.lang);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = typeof text === 'string' ? t(text) : text; if (cls) e.className = cls; return e; };
 const when = t => t ? new Date(t).toLocaleString(document.documentElement.lang) : 'never';
 
+// A short note at the bottom about what just happened, as Net Labs' window has, where the browser's own dialog made
+// one press OK. A newer note replaces it. It leaves after six seconds, but not while the pointer or the keyboard is on
+// it; one that says something failed stays until it is closed.
+let noteTimer, noteFailed = false, noteFrom = null;
+function note(text, failed = false) {
+  noteFailed = failed;
+  $('note-went').textContent = failed ? '' : text;
+  $('note-failed').textContent = failed ? text : '';
+  $('note').classList.toggle('bad', failed);
+  $('note').hidden = false;
+  noteWait();
+}
+function noteWait() {
+  clearTimeout(noteTimer);
+  if (!noteFailed && !$('note').matches(':hover, :focus-within')) noteTimer = setTimeout(noteClose, 6000);
+}
+function noteClose() {
+  clearTimeout(noteTimer);
+  const had = $('note').contains(document.activeElement);
+  $('note').hidden = true;
+  if (had && noteFrom?.isConnected) noteFrom.focus();   // the keyboard goes back to where it came from, not to the page's top
+}
+$('note').addEventListener('mouseenter', noteWait);
+$('note').addEventListener('mouseleave', noteWait);
+$('note').addEventListener('focusin', e => { if (!$('note').contains(e.relatedTarget)) noteFrom = e.relatedTarget; noteWait(); });
+$('note').addEventListener('focusout', noteWait);
+$('note').addEventListener('keydown', e => { if (e.key === 'Escape') noteClose(); });
+$('note-close').addEventListener('click', noteClose);
+
 // ---------------- Dashboard ----------------
 
 let days = 1;
@@ -709,8 +738,8 @@ async function addRule(rule) {
     const r = await call('GET', '/lists');
     const text = r.customRules.split(/\r?\n/).includes(rule) ? r.customRules : (r.customRules.trimEnd() + '\n' + rule).trim();
     await call('PUT', '/rules', { text });
-    alert(t('{0} is in the custom rules now, for every device.', rule));
-  } catch (x) { alert(t(x.message)); }
+    note(t('{0} is in the custom rules now, for every device.', rule));
+  } catch (x) { note(t(x.message), true); }
 }
 
 let searchTimer;
@@ -743,7 +772,7 @@ async function loadClients() {
     rename.addEventListener('click', async () => {
       const name = prompt(c.host ? t("A name for {0} (on the network: {1}). Leave it empty for the network's name.", c.address, c.host) : t("A name for {0}. Leave it empty for the network's name.", c.address), c.name || '');
       if (name === null) return;
-      try { await call('PUT', '/clients/name', { address: c.address, name }); loadClients(); } catch (x) { alert(t(x.message)); }
+      try { await call('PUT', '/clients/name', { address: c.address, name }); loadClients(); } catch (x) { note(t(x.message), true); }
     });
     const tdRename = el('td'); tdRename.append(rename);
     const rules = el('select');
@@ -751,7 +780,7 @@ async function loadClients() {
     rules.value = c.profile || '';
     rules.setAttribute('aria-label', t('Profile of {0}', label));
     rules.addEventListener('change', async () => {
-      try { await call('PUT', '/clients/profile', { device: c.address, profile: rules.value || null }); } catch (x) { alert(t(x.message)); }
+      try { await call('PUT', '/clients/profile', { device: c.address, profile: rules.value || null }); } catch (x) { note(t(x.message), true); }
       loadClients();
     });
     const tdRules = el('td'); tdRules.append(rules);

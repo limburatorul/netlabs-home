@@ -749,5 +749,6 @@
  "Scriptlets": "小指令碼",
  "Small ready-made fixes that come inside the extension: one turns off a site's own switch for ads, another stops the script that looks for an ad blocker. Each is started by a line among the custom rules, on the Filters page, like this one:": "擴充功能內建的小型現成修正：有的關閉網站本身的廣告開關，有的阻止偵測廣告封鎖程式的指令碼。每一個都由「篩選器」頁面自訂規則中的一行啟動，例如：",
  "Lines written for AdGuard or uBlock Origin work as they are, where the extension has the scriptlet they name; its options list the ones it doesn't have.": "為 AdGuard 或 uBlock Origin 撰寫的行可以直接使用，只要擴充功能包含其中指定的小指令碼；擴充功能沒有的會列在其選項中。",
- "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')": "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')"
+ "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')": "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')",
+ "Close": "關閉"
 }
