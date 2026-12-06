@@ -750,5 +750,6 @@
  "Small ready-made fixes that come inside the extension: one turns off a site's own switch for ads, another stops the script that looks for an ad blocker. Each is started by a line among the custom rules, on the Filters page, like this one:": "拡張機能に含まれる、小さな既製の修正です。サイト自身の広告スイッチをオフにするものや、広告ブロッカーを探すスクリプトを止めるものがあります。それぞれ、[フィルター] ページのカスタム規則にある次のような 1 行で開始されます:",
  "Lines written for AdGuard or uBlock Origin work as they are, where the extension has the scriptlet they name; its options list the ones it doesn't have.": "AdGuard や uBlock Origin 用に書かれた行は、その行が指定するスクリプトレットが拡張機能にあれば、そのまま動作します。ないものは拡張機能のオプションに一覧表示されます。",
  "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')": "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')",
- "Close": "閉じる"
+ "Close": "閉じる",
+ "That code is a userscript (it has a ==UserScript== header), not a style: choose Script. Where it runs can stay empty: its own @match lines say.": "このコードはスタイルではなくユーザースクリプトです (==UserScript== ヘッダーがあります)。「スクリプト」を選んでください。「実行する場所」は空のままでかまいません: スクリプト自身の @match 行で決まります。"
 }

@@ -750,5 +750,6 @@
  "Small ready-made fixes that come inside the extension: one turns off a site's own switch for ads, another stops the script that looks for an ad blocker. Each is started by a line among the custom rules, on the Filters page, like this one:": "De petits correctifs tout prêts, inclus dans l’extension : l’un éteint l’interrupteur de publicités du site lui-même, un autre arrête le script qui cherche un bloqueur de publicités. Chacun est lancé par une ligne parmi les règles personnalisées, sur la page Filtres, comme celle-ci :",
  "Lines written for AdGuard or uBlock Origin work as they are, where the extension has the scriptlet they name; its options list the ones it doesn't have.": "Les lignes écrites pour AdGuard ou uBlock Origin fonctionnent telles quelles, quand l’extension a le scriptlet qu’elles nomment ; ses options indiquent ceux qu’elle n’a pas.",
  "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')": "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')",
- "Close": "Fermer"
+ "Close": "Fermer",
+ "That code is a userscript (it has a ==UserScript== header), not a style: choose Script. Where it runs can stay empty: its own @match lines say.": "Ce code est un userscript (il a un en-tête ==UserScript==), pas un style : choisissez Script. « Où il s’exécute » peut rester vide : ses propres lignes @match le disent."
 }

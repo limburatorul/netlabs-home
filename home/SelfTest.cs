@@ -31,6 +31,8 @@ static class SelfTest
         Check(PageScripts.Problem(new PageScript { Name = "x", Code = "alert(1)" }, []) is not null, "a script that names no site, with none given, is refused");
         Check(PageScripts.Problem(new PageScript { Name = "x", Kind = PageScript.Style, Code = "a{}" }, []) is not null
               && PageScripts.Problem(new PageScript { Name = "x", Kind = PageScript.Style, Code = "a{}", Sites = "*" }, []) is null, "a style says which sites it is for, * for all");
+        Check(PageScripts.Problem(new PageScript { Name = "x", Kind = PageScript.Style, Code = userscript, Sites = "*" }, [])?.Contains("choose Script") == true,
+              "a userscript saved as a style is refused: it would sit in the page as CSS and never run");
         var tidy = new PageScript { Name = " a\tname ", Kind = PageScript.Style, Code = "a{}", Sites = " example.com \n\nhttps://*.example.org/*\nexample.com", Profiles = ["kids", "kids", "home"] };
         Check(PageScripts.Problem(tidy, ["kids"]) is null && tidy.Sites == "example.com\nhttps://*.example.org/*" && tidy.Profiles.Count == 2 && tidy.Name == "a name", "sites one a line, profiles once each, the name without control characters");
         Check(PageScripts.Problem(new PageScript { Name = "x", Kind = PageScript.Style, Code = "a{}", Sites = "not a site!" }, []) is not null

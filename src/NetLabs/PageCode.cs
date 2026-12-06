@@ -41,6 +41,9 @@ public static class PageCode
         if (kind is not (Script or Style)) return "It is a script or a style.";
         if (string.IsNullOrWhiteSpace(code)) return "Paste its code.";
         if (Encoding.UTF8.GetByteCount(code) > MaxCode) return "Its code is over 512 KB.";
+        // Kept as a style, its code would sit in the page as CSS and never run, with nothing to say why.
+        if (kind == Style && code.Contains("==UserScript=="))
+            return "That code is a userscript (it has a ==UserScript== header), not a style: choose Script. Where it runs can stay empty: its own @match lines say.";
         name = new string((name ?? "").Trim().Select(c => char.IsControl(c) ? ' ' : c).ToArray());
         if (name.Length == 0 && kind == Script) name = Header(code, "name").FirstOrDefault() ?? "";
         if (name.Length is 0 or > 80) return "Give it a name of up to 80 characters.";
