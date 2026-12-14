@@ -38,6 +38,15 @@ if (args.Contains("--health"))
     catch (System.Net.Sockets.SocketException) { return 1; }
 }
 
+// NETLABS_HOME_PASSWORD_FILE (HomeDroid's module writes one): the first password, taken only while none is set;
+// once one is set, the file is not read again, so a password changed on the page stays.
+if (store.NeedsSetup && Environment.GetEnvironmentVariable("NETLABS_HOME_PASSWORD_FILE") is { Length: > 0 } passwordFile && File.Exists(passwordFile))
+{
+    string first = File.ReadAllText(passwordFile).Trim();
+    if (first.Length >= 8) store.SetPassword(first);
+    else Console.WriteLine($"{passwordFile} holds no password of 8 characters or more: setup stays open on the page.");
+}
+
 // Setup is open until a password is set: the first to open the page from the home network sets it (as AdGuard Home
 // and Pi-hole do). Nothing but the home network reaches the page at all.
 var builder = WebApplication.CreateSlimBuilder(args);

@@ -28,6 +28,19 @@ foreach ($arch in 'x64', 'arm64') {
     "{0}  {1:N1} MB" -f $tar, ((Get-Item $tar).Length / 1MB)
 }
 
+# musl (Alpine), for HomeDroid's module on Android phones: the server alone, netlabs-home-<version>-linux-musl-<arch>.tar.gz
+foreach ($arch in 'x64', 'arm64') {
+    $out = "$dist\linux-musl-$arch"
+    if (Test-Path $out) { Remove-Item $out -Recurse -Force }
+    dotnet publish $project -c Release -r "linux-musl-$arch" --self-contained true -o $out -p:PublishSingleFile=true -p:DebugType=none --nologo -v quiet
+    if ($LASTEXITCODE -ne 0) { throw "publish failed (linux-musl-$arch)" }
+    $tar = "$dist\netlabs-home-$version-linux-musl-$arch.tar.gz"
+    if (Test-Path $tar) { Remove-Item $tar }
+    & "$env:SystemRoot\System32\tar.exe" -czf $tar -C $out .
+    if ($LASTEXITCODE -ne 0) { throw "tar failed (linux-musl-$arch)" }
+    "{0}  {1:N1} MB" -f $tar, ((Get-Item $tar).Length / 1MB)
+}
+
 # macOS, Intel and Apple silicon: the server, and the launchd job install.sh puts in place
 foreach ($arch in 'x64', 'arm64') {
     $out = "$dist\osx-$arch"
