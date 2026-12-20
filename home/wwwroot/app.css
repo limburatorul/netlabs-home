@@ -59,6 +59,7 @@ code { font: 12.5px/1.4 ui-monospace, "SF Mono", "Cascadia Mono", Menlo, monospa
 .card { border-radius: 14px; padding: 20px 22px; margin-bottom: 16px; }
 .muted { color: var(--text2); margin: 0; }
 section > .muted { margin-bottom: 16px; max-width: 900px; }
+.card > .muted + .muted { margin-top: 8px; }   /* two notes in a row read as two */
 .small { font-size: 12px; margin-top: 8px; }
 .error { color: var(--danger); min-height: 0; margin: 6px 0; white-space: pre-line; }
 .error:empty, .ok:empty { display: none; }

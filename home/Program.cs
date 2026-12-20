@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.IO.Compression;
 using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -644,23 +645,66 @@ api.MapPut("/upstreams", (UpstreamsRequest r) =>
 // backup's settings in place of these.
 // Nor the certificate's key, nor DHCP: that belongs to this server's network, and must not start on another's by a restore.
 string[] NotBackedUp = [nameof(Config.PasswordHash), nameof(Config.PasswordSalt), nameof(Config.PasswordIterations), nameof(Config.ApiKeys), nameof(Config.PausedUntil), nameof(Config.WebPort), nameof(Config.Encrypted), nameof(Config.Dhcp), nameof(Config.Notify), nameof(Config.SeenDevices), nameof(Config.SeenSince), nameof(Config.TotpSecret), nameof(Config.HttpsPort), nameof(Config.Follow), nameof(Config.Acme)];
-api.MapGet("/backup", () =>
+// With the history (?history=true) it is a .zip: the settings as backup.json, and the query log, the dashboard's
+// numbers and the devices seen, to move a server with its past.
+api.MapGet("/backup", (bool? history) =>
 {
     var node = store.Read(c => JsonSerializer.SerializeToNode(c))!.AsObject();
     foreach (var name in NotBackedUp) node.Remove(name);
     node.Insert(0, "backupOf", "Net Labs Home");
     node.Insert(1, "version", version);
-    return Results.File(System.Text.Encoding.UTF8.GetBytes(node.ToJsonString(new JsonSerializerOptions { WriteIndented = true })),
-        "application/json", $"netlabs-home-backup-{DateTime.Now:yyyy-MM-dd}.json");
+    var settings = node.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+    string file = $"netlabs-home-backup-{DateTime.Now:yyyy-MM-dd}";
+    if (history != true) return Results.File(Encoding.UTF8.GetBytes(settings), "application/json", file + ".json");
+
+    // a month of queries can be hundreds of MB: made in a file, not in memory, deleted once sent
+    var temp = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.DeleteOnClose);
+    using (var zip = new ZipArchive(temp, ZipArchiveMode.Create, leaveOpen: true))
+    {
+        using (var w = new StreamWriter(zip.CreateEntry("backup.json").Open())) w.Write(settings);
+        foreach (var (name, path) in dns.History())
+        {
+            FileStream from;
+            // today's log is written to meanwhile: shared; a file not there (no devices yet, a day pruned) is left out
+            try { from = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+            catch (IOException) { continue; }
+            using (from) using (var to = zip.CreateEntry(name).Open()) from.CopyTo(to);
+        }
+    }
+    temp.Position = 0;
+    return Results.File(temp, "application/zip", file + ".zip");
 });
-api.MapPost("/restore", async (JsonObject backup) =>
+async Task<IResult?> RestoreSettings(JsonObject? backup)
 {
-    if (!(backup["backupOf"] is JsonValue v && v.TryGetValue(out string? of) && of == "Net Labs Home"))
+    if (!(backup?["backupOf"] is JsonValue v && v.TryGetValue(out string? of) && of == "Net Labs Home"))
         return Results.BadRequest(new { error = "That isn't a Net Labs Home backup." });
     Config? b;
     try { b = backup.Deserialize<Config>(); } catch (JsonException) { b = null; }
     if (b is null) return Results.BadRequest(new { error = "The backup doesn't read." });
-    return await dns.Restore(b) is { } problem ? Results.BadRequest(new { error = problem }) : Results.Ok(new { ok = true });
+    return await dns.Restore(b) is { } problem ? Results.BadRequest(new { error = problem }) : null;
+}
+api.MapPost("/restore", async (JsonObject backup) => await RestoreSettings(backup) ?? Results.Ok(new { ok = true }));
+// A backup with the history, the .zip as it was downloaded: the settings first (nothing changes if they don't
+// read), then the history in place of this server's.
+api.MapPost("/restore/history", async (HttpContext ctx) =>
+{
+    ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = 8L << 30;
+    using var temp = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.DeleteOnClose);
+    await ctx.Request.Body.CopyToAsync(temp);
+    temp.Position = 0;
+    ZipArchive zip;
+    try { zip = new ZipArchive(temp, ZipArchiveMode.Read); }
+    catch (InvalidDataException) { return Results.BadRequest(new { error = "That isn't a Net Labs Home backup." }); }
+    using (zip)
+    {
+        if (DnsFilter.HistoryProblem(zip) is { } problem) return Results.BadRequest(new { error = problem });
+        JsonObject? backup;
+        try { using var s = zip.GetEntry("backup.json")!.Open(); backup = JsonNode.Parse(s) as JsonObject; }
+        catch (Exception x) when (x is JsonException or InvalidDataException) { backup = null; }
+        if (await RestoreSettings(backup) is { } refused) return refused;
+        dns.RestoreHistory(zip);
+    }
+    return Results.Ok(new { ok = true });
 });
 
 // Encrypted DNS for the devices: DNS over TLS and over HTTPS, with a certificate for this server's name. The key is

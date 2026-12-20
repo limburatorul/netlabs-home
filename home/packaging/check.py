@@ -349,6 +349,38 @@ call('DELETE', '/profiles/' + kids); call('PUT', '/forwards', {'text': ''})
 check(call('POST', '/restore', backup) == {'ok': True} and len(call('GET', '/profiles')['profiles']) == 1 and call('GET', '/forwards')['text'] == 'lan 127.0.0.9', 'a restore brings them back')
 backup['Devices'] = {'127.0.0.2': 'nope'}
 check(call('POST', '/restore', backup).get('http') == 400, 'a backup naming a profile it doesn\'t have is refused')
+# a backup with the history: the query log and the dashboard's numbers move with it
+import io, zipfile
+def post_zip(data):
+    r = urllib.request.Request(BASE + '/restore/history', method='POST', data=data, headers={'X-Requested-With': 'netlabs-home', 'Content-Type': 'application/zip', 'Cookie': cookie})
+    try:
+        with urllib.request.urlopen(r) as f: return json.loads(f.read())
+    except urllib.error.HTTPError as e: return {'http': e.code, **(json.loads(e.read() or '{}') or {})}
+def zipped(files):
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, 'w') as z:
+        for name, data in files.items(): z.writestr(name, data)
+    return b.getvalue()
+call('PUT', '/log/days', {'days': 30})   # kept on disk (0 since the checks above)
+for name in ('example.org', 'doubleclick.net', 'example.com'): ask(name)
+time.sleep(2)   # the log is written once a second
+whole = urllib.request.urlopen(urllib.request.Request(BASE + '/backup?history=true', headers={'Cookie': cookie})).read()
+files = {n: zipfile.ZipFile(io.BytesIO(whole)).read(n) for n in zipfile.ZipFile(io.BytesIO(whole)).namelist()}
+today = 'querylog/' + datetime.date.today().isoformat() + '.jsonl'
+queries = call('GET', '/summary?days=1')['queries']
+check(json.loads(files['backup.json'])['backupOf'] == 'Net Labs Home' and 'PasswordHash' not in json.loads(files['backup.json'])
+      and {'dns-stats.json', 'stats-home.json', today} <= files.keys() and queries > 0, 'the backup with the history has the settings, the numbers and today\'s log, not the password')
+call('DELETE', '/log')
+check(post_zip(zipped({**files, 'dns-stats.json': '{"Hours":[],"Days":[]}'})) == {'ok': True} and call('GET', '/summary?days=1')['queries'] < queries,
+      'a restore puts its numbers in place of these')
+call('DELETE', '/log')
+logged = len(call('GET', '/log?limit=1000'))
+check(post_zip(whole) == {'ok': True} and call('GET', '/summary?days=1')['queries'] >= queries and len(call('GET', '/log?limit=1000')) >= min(1000, len(files[today].splitlines())) > logged,
+      'and brings back the log and the numbers of the backup')
+check(post_zip(zipped({'backup.json': files['backup.json'], '../config.json': '{}'})).get('http') == 400, 'a .zip with other files is refused')
+check(post_zip(zipped({'backup.json': files['backup.json'], 'devices.json': 'nope'})).get('http') == 400, 'one whose history doesn\'t read too')
+check(post_zip(b'not a zip').get('http') == 400, 'and what isn\'t a .zip')
+call('PUT', '/log/days', {'days': 0})
 # Prometheus: the numbers with a key, nothing without
 key = call('POST', '/keys', {'name': 'metrics'})['key']
 def raw(path, headers={}):

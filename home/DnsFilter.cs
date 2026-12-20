@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.IO.Compression;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -34,9 +35,9 @@ public sealed class DnsFilter(Store store) : BackgroundService
     volatile Policies policies = Policies.Of(store.Config);
     Timer? resume;
 
-    public DnsStats Stats { get; } = DnsStats.Load();
+    public DnsStats Stats { get; private set; } = DnsStats.Load();
     /// <summary>The dashboard's other numbers: per device, per upstream, and what the policies did.</summary>
-    public HomeStats Extra { get; } = HomeStats.Load();
+    public HomeStats Extra { get; private set; } = HomeStats.Load();
     public bool Running { get; private set; }
     public string? Error { get; private set; }
     public IReadOnlyList<IPAddress> Listening { get; private set; } = [];
@@ -997,6 +998,73 @@ public sealed class DnsFilter(Store store) : BackgroundService
     }
 
     // ---------------- backup ----------------
+
+    // The history a backup can carry, by its name in the .zip, each a file of the data folder: the dashboard's numbers,
+    // the devices seen, and the query log's days.
+    static readonly string[] HistoryFiles = ["dns-stats.json", "stats-home.json", "devices.json"];
+    static readonly System.Text.RegularExpressions.Regex LogDay = new(@"^querylog/\d{4}-\d{2}-\d{2}\.jsonl$");
+
+    /// <summary>The history's files for a backup, the numbers in memory saved first.</summary>
+    public List<(string Name, string Path)> History()
+    {
+        Stats.Save(); Extra.Save(); SaveKnown();
+        return [.. HistoryFiles.Select(n => (n, Path.Combine(Store.Folder, n))),
+                .. Directory.Exists(QueryLog.Folder) ? Directory.EnumerateFiles(QueryLog.Folder, "*.jsonl").Select(f => ("querylog/" + Path.GetFileName(f), f)) : []];
+    }
+
+    /// <summary>What is wrong with a backup with the history, before anything changes; null when it reads.</summary>
+    public static string? HistoryProblem(ZipArchive zip)
+    {
+        if (zip.GetEntry("backup.json") is null || zip.Entries.Count > 2000
+                || zip.Entries.Any(e => e.FullName != "backup.json" && !HistoryFiles.Contains(e.FullName) && !LogDay.IsMatch(e.FullName)))
+            return "That isn't a Net Labs Home backup.";
+        try
+        {
+            Read<DnsStats>(zip, "dns-stats.json");
+            Read<HomeStats>(zip, "stats-home.json");
+            if (Read<Dictionary<string, Known>>(zip, "devices.json") is { Count: > 2000 }) return "The backup's history doesn't read.";
+        }
+        catch (Exception x) when (x is System.Text.Json.JsonException or InvalidDataException) { return "The backup's history doesn't read."; }
+        return null;
+    }
+
+    static T? Read<T>(ZipArchive zip, string name)
+    {
+        if (zip.GetEntry(name) is not { } entry) return default;
+        using var s = entry.Open();
+        return System.Text.Json.JsonSerializer.Deserialize<T>(s);
+    }
+
+    /// <summary>
+    /// The history of a backup (read by <see cref="HistoryProblem"/>) put in place of this server's: what the backup
+    /// doesn't hold is emptied, as the settings are replaced. The log's days beyond the settings' are deleted as usual.
+    /// </summary>
+    public void RestoreHistory(ZipArchive zip)
+    {
+        // the numbers through their files, read back as at a start (DnsStats checks its own)
+        foreach (var name in new[] { "dns-stats.json", "stats-home.json" })
+        {
+            string path = Path.Combine(Store.Folder, name);
+            if (zip.GetEntry(name) is { } entry) entry.ExtractToFile(path, overwrite: true);
+            else File.Delete(path);
+        }
+        // ponytail: a save of the old numbers between the files and these two lines would put them back; saves come every 5 minutes
+        Stats = DnsStats.Load();
+        server.Stats = Stats;
+        Extra = HomeStats.Load();
+        lock (known)
+        {
+            known.Clear();
+            foreach (var (key, k) in Read<Dictionary<string, Known>>(zip, "devices.json") ?? []) known[key] = k;
+        }
+        SaveKnown();
+        queryLog.Clear();
+        server.ClearLog();
+        Directory.CreateDirectory(QueryLog.Folder);
+        foreach (var e in zip.Entries.Where(e => LogDay.IsMatch(e.FullName)))
+            e.ExtractToFile(Path.Combine(QueryLog.Folder, Path.GetFileName(e.FullName)), overwrite: true);
+        QueryLog.Prune();
+    }
 
     /// <summary>
     /// The settings from a backup put in place of these: lists, custom rules, local records, upstream servers, device

@@ -14,7 +14,7 @@ public sealed class QueryLog
 {
     /// <summary>Days kept on disk, from the settings (DnsFilter sets it); 0: none, only the last 1000 in memory.</summary>
     public static volatile int Days = 30;
-    static readonly string Folder = Path.Combine(Store.Folder, "querylog");
+    public static readonly string Folder = Path.Combine(Store.Folder, "querylog");
     // A full queue drops the oldest line rather than slow the answers or grow without end.
     readonly Channel<QueryEntry> pending = Channel.CreateBounded<QueryEntry>(new BoundedChannelOptions(50_000) { FullMode = BoundedChannelFullMode.DropOldest });
 

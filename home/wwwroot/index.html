@@ -452,10 +452,12 @@
             <h3>Backup</h3>
             <p class="muted">The lists, custom rules, local records, upstream servers, device names, blocked services and the log's days, in one file.
               The password, the keys, the certificate and DHCP aren't in it: a restore keeps this server's.</p>
+            <p class="muted">With the history, the file is a .zip that also holds the query log, the dashboard's numbers and the devices seen: restored on another server, they move with it.</p>
             <div class="row">
               <a class="button" href="/api/v1/backup" download>Download a backup</a>
+              <a class="button" href="/api/v1/backup?history=true" download>Download with the history</a>
               <button id="restore">Restore from a backup…</button>
-              <input id="restore-file" type="file" accept=".json,application/json" hidden>
+              <input id="restore-file" type="file" accept=".json,.zip,application/json,application/zip" hidden>
               <button id="import">Import from AdGuard Home…</button>
               <input id="import-file" type="file" accept=".yaml,.yml" hidden>
             </div>

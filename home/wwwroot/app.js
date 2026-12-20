@@ -1271,6 +1271,18 @@ $('restore-file').addEventListener('change', async () => {
   $('restore-file').value = '';
   say('restore-error'); say('restore-ok');
   if (!file) return;
+  // a backup with the history is a .zip (it starts with PK), sent as it is
+  if (new TextDecoder().decode(await file.slice(0, 2).arrayBuffer()) === 'PK') {
+    if (!confirm(t('Put the settings and the history of {0} in place of these? The lists, rules, records, upstream servers, device names, query log and statistics here are replaced.', file.name))) return;
+    say('restore-ok', 'Restoring…');
+    try {
+      const r = await fetch('/api/v1/restore/history', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'netlabs-home', 'Content-Type': 'application/zip' }, body: file });
+      if (r.status === 401) { showLogin(); throw new Error('Signed out.'); }
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || t('The server answered {0}.', r.status));
+      say('restore-ok', 'Restored, with the history. Lists not on this server yet are being downloaded.');
+    } catch (x) { say('restore-ok'); say('restore-error', x.message); }
+    return;
+  }
   let backup;
   try { backup = JSON.parse(await file.text()); } catch { say('restore-error', t('{0} isn\'t a Net Labs Home backup.', file.name)); return; }
   if (!confirm(t('Put the settings of {0} in place of these? The lists, rules, records, upstream servers and device names here are replaced.', file.name))) return;
