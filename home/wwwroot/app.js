@@ -306,13 +306,26 @@ setInterval(async () => {
 
 // ---------------- Filters ----------------
 
-// The page's four parts, one shown at a time.
-for (const tab of document.querySelectorAll('[role=tab]')) {
-  tab.addEventListener('click', () => {
-    for (const t of document.querySelectorAll('[role=tab]')) {
+// A page's parts (Filters, Settings), one shown at a time; each list of tabs switches only its own. The arrow keys,
+// Home and End move between the tabs, and only the chosen one is in the Tab order.
+for (const list of document.querySelectorAll('[role=tablist]')) {
+  const tabs = [...list.querySelectorAll('[role=tab]')];
+  const pick = tab => {
+    for (const t of tabs) {
       t.setAttribute('aria-selected', String(t === tab));
+      t.tabIndex = t === tab ? 0 : -1;
       $('panel-' + t.dataset.tab).hidden = t !== tab;
     }
+  };
+  pick(tabs.find(t => t.getAttribute('aria-selected') === 'true') || tabs[0]);
+  list.addEventListener('click', e => { const tab = e.target.closest('[role=tab]'); if (tab) pick(tab); });
+  list.addEventListener('keydown', e => {
+    const i = tabs.indexOf(document.activeElement);
+    const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (i < 0 || to === undefined) return;
+    e.preventDefault();
+    const tab = tabs[(to + tabs.length) % tabs.length];
+    pick(tab); tab.focus();
   });
 }
 
@@ -986,7 +999,7 @@ async function loadAccess() {
   const a = await call('GET', '/access');
   $('ac-allowed').value = a.allowed; $('ac-blocked').value = a.blocked; $('ac-stats').value = String(a.statsDays); $('ac-anon').checked = a.anonymize;
   $('ac-https').value = a.httpsPort;
-  say('ac-https-note', '0 for none. It uses the certificate of Encrypted DNS below, and applies when Net Labs Home starts again.'
+  say('ac-https-note', '0 for none. It uses the certificate set under Encrypted DNS, and applies when Net Labs Home starts again.'
     + (a.httpsPort ? (a.httpsNow ? ' It is on now.' : ' It is not on now: started before the port was set, or the certificate does not read.') : ''));
   $('session-days').value = String(a.sessionDays);
   say('totp-state', a.twoStep ? 'On: signing in asks for a code too.' : 'Off: the password alone signs in.');
