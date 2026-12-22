@@ -380,6 +380,13 @@ check(post_zip(whole) == {'ok': True} and call('GET', '/summary?days=1')['querie
 check(post_zip(zipped({'backup.json': files['backup.json'], '../config.json': '{}'})).get('http') == 400, 'a .zip with other files is refused')
 check(post_zip(zipped({'backup.json': files['backup.json'], 'devices.json': 'nope'})).get('http') == 400, 'one whose history doesn\'t read too')
 check(post_zip(b'not a zip').get('http') == 400, 'and what isn\'t a .zip')
+for what, name, data in (('a statistics file with a part missing', 'stats-home.json', '{"Days":null}'), ('one with a device\'s numbers missing', 'stats-home.json', '{"Days":[{"Date":"2026-12-20","Devices":{"10.0.0.2":[]}}]}'),
+                         ('a device that is nothing', 'devices.json', '{"10.0.0.2":null}'), ('dashboard numbers with a part missing', 'dns-stats.json', '{"Hours":null,"Days":null}')):
+    check(post_zip(zipped({**files, name: data})).get('http') == 400 and 'http' not in call('GET', '/summary?days=1'), what + ' is refused, and the dashboard still answers')
+# a day of the log changed on the way (stored uncompressed: only the .zip's checksum tells)
+spoiled = zipped({**files, 'querylog/2026-12-01.jsonl': 'x' * 1000}).replace(b'x' * 1000, b'x' * 999 + b'y')
+before = len(call('GET', '/log?limit=1000'))
+check(post_zip(spoiled).get('http') == 400 and len(call('GET', '/log?limit=1000')) >= before > 0, 'a spoiled day of the log is refused, and the log here stays')
 call('PUT', '/log/days', {'days': 0})
 # Prometheus: the numbers with a key, nothing without
 key = call('POST', '/keys', {'name': 'metrics'})['key']

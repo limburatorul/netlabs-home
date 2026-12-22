@@ -78,10 +78,15 @@ public sealed class HomeStats
 
     public static HomeStats Load()
     {
-        try { if (File.Exists(File_)) return JsonSerializer.Deserialize<HomeStats>(File.ReadAllText(File_)) ?? new(); }
+        try { if (File.Exists(File_)) return JsonSerializer.Deserialize<HomeStats>(File.ReadAllText(File_)) is { } s && Sound(s) ? s : new(); }
         catch (Exception x) when (x is JsonException or IOException) { }   // numbers only: started again rather than stop the server
         return new();
     }
+
+    /// <summary>What the dashboard counts on: no part missing, two numbers for each device and each upstream server.</summary>
+    public static bool Sound(HomeStats s) =>
+        s.Days is not null && s.Days.All(d => d is { Devices: not null, Upstreams: not null }
+            && d.Devices.Values.All(v => v is { Length: 2 }) && d.Upstreams.Values.All(v => v is { Length: 2 }));
 
     public void Save()
     {

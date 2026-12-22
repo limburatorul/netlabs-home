@@ -143,7 +143,7 @@ public sealed class DnsStats
 
     const long MaxFile = 64L << 20;   // 30 days of statistics are a few megabytes
 
-    static bool Sound(DnsStats s) =>
+    internal static bool Sound(DnsStats s) =>
         s.Hours is not null && s.Days is not null
         && s.Hours.All(h => h is not null && h.Queries >= 0 && h.Blocked >= 0 && h.Blocked <= h.Queries && h.Ms >= 0 && h.Ms <= 1e12)
         && s.Days.All(d => d is { Queried: not null, Blocked: not null, Lists: not null }

@@ -82,7 +82,7 @@ public sealed class QueryLog
             {
                 Line? line;
                 try { line = JsonSerializer.Deserialize<Line>(text); } catch (JsonException) { continue; }   // a line cut by a power cut
-                if (line is not null && line.t < before) yield return line;
+                if (line is { n: not null, ty: not null } && line.t < before) yield return line;
             }
         }
     }

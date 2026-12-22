@@ -323,11 +323,11 @@ public sealed class DnsFilter(Store store) : BackgroundService
     }
 
     static readonly string KnownFile = Path.Combine(Store.Folder, "devices.json");
-    readonly Dictionary<string, Known> known = LoadKnown();
+    readonly Dictionary<string, Known> known = ReadKnown(KnownFile);
 
-    static Dictionary<string, Known> LoadKnown()
+    static Dictionary<string, Known> ReadKnown(string file)
     {
-        try { if (File.Exists(KnownFile)) return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Known>>(File.ReadAllText(KnownFile)) ?? []; }
+        try { if (File.Exists(file)) return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Known>>(File.ReadAllText(file)) ?? []; }
         catch (Exception x) when (x is System.Text.Json.JsonException or IOException) { }
         return [];
     }
@@ -1012,57 +1012,92 @@ public sealed class DnsFilter(Store store) : BackgroundService
                 .. Directory.Exists(QueryLog.Folder) ? Directory.EnumerateFiles(QueryLog.Folder, "*.jsonl").Select(f => ("querylog/" + Path.GetFileName(f), f)) : []];
     }
 
-    /// <summary>What is wrong with a backup with the history, before anything changes; null when it reads.</summary>
-    public static string? HistoryProblem(ZipArchive zip)
+    /// <summary>What the files and folders a backup is worked on in are named, before their number.</summary>
+    public const string BackupWork = "backup-work-";
+
+    /// <summary>
+    /// A backup with the history unpacked into an empty folder and read there, before anything changes: what is wrong
+    /// with it, or null. Every file is held to the length and the checksum the .zip gives for it (.NET's reader doesn't
+    /// look at the checksum), so a day of the log spoiled on the way is found here, not lost.
+    /// </summary>
+    public static string? UnpackHistory(ZipArchive zip, string to)
     {
+        const string unread = "The backup's history doesn't read: the file is damaged.";
         if (zip.GetEntry("backup.json") is null || zip.Entries.Count > 2000
                 || zip.Entries.Any(e => e.FullName != "backup.json" && !HistoryFiles.Contains(e.FullName) && !LogDay.IsMatch(e.FullName)))
             return "That isn't a Net Labs Home backup.";
+        Directory.CreateDirectory(Path.Combine(to, "querylog"));
         try
         {
-            Read<DnsStats>(zip, "dns-stats.json");
-            Read<HomeStats>(zip, "stats-home.json");
-            if (Read<Dictionary<string, Known>>(zip, "devices.json") is { Count: > 2000 }) return "The backup's history doesn't read.";
+            foreach (var e in zip.Entries)
+            {
+                using var from = e.Open();
+                using var file = File.Create(Path.Combine(to, e.FullName));
+                if (!Copied(from, file, e.Length, e.Crc32)) return unread;
+            }
+            return Reads<DnsStats>("dns-stats.json", DnsStats.Sound) && Reads<HomeStats>("stats-home.json", HomeStats.Sound)
+                && Reads<Dictionary<string, Known>>("devices.json", k => k.Count <= 2000 && k.Values.All(v => v is { Address: not null })) ? null : unread;
         }
-        catch (Exception x) when (x is System.Text.Json.JsonException or InvalidDataException) { return "The backup's history doesn't read."; }
-        return null;
+        catch (Exception x) when (x is System.Text.Json.JsonException or InvalidDataException) { return unread; }
+        catch (IOException x) { return "The backup couldn't be unpacked here, and nothing was changed: " + x.Message; }   // no room left, most often
+
+        bool Reads<T>(string name, Func<T, bool> sound) where T : class
+        {
+            string path = Path.Combine(to, name);
+            return !File.Exists(path) || System.Text.Json.JsonSerializer.Deserialize<T>(File.ReadAllBytes(path)) is { } read && sound(read);
+        }
     }
 
-    static T? Read<T>(ZipArchive zip, string name)
+    static readonly uint[] CrcTable = [.. Enumerable.Range(0, 256).Select(i =>
     {
-        if (zip.GetEntry(name) is not { } entry) return default;
-        using var s = entry.Open();
-        return System.Text.Json.JsonSerializer.Deserialize<T>(s);
+        uint c = (uint)i;
+        for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? c >> 1 ^ 0xEDB88320 : c >> 1;
+        return c;
+    })];
+
+    /// <summary>Copies, and says whether it was as long as that and has that checksum (a .zip's CRC-32); stops past the length.</summary>
+    static bool Copied(Stream from, Stream to, long length, uint crc)
+    {
+        var block = new byte[1 << 16];
+        uint c = uint.MaxValue;
+        for (int n; (n = from.Read(block)) > 0;)
+        {
+            if ((length -= n) < 0) return false;
+            foreach (byte b in block.AsSpan(0, n)) c = CrcTable[(byte)(c ^ b)] ^ c >> 8;
+            to.Write(block, 0, n);
+        }
+        return length == 0 && ~c == crc;
     }
 
     /// <summary>
-    /// The history of a backup (read by <see cref="HistoryProblem"/>) put in place of this server's: what the backup
+    /// The history of a backup, unpacked by <see cref="UnpackHistory"/>, put in place of this server's: what the backup
     /// doesn't hold is emptied, as the settings are replaced. The log's days beyond the settings' are deleted as usual.
     /// </summary>
-    public void RestoreHistory(ZipArchive zip)
+    public void RestoreHistory(string from)
     {
-        // the numbers through their files, read back as at a start (DnsStats checks its own)
+        // the numbers through their files, read back as at a start
         foreach (var name in new[] { "dns-stats.json", "stats-home.json" })
         {
-            string path = Path.Combine(Store.Folder, name);
-            if (zip.GetEntry(name) is { } entry) entry.ExtractToFile(path, overwrite: true);
+            string path = Path.Combine(Store.Folder, name), unpacked = Path.Combine(from, name);
+            if (File.Exists(unpacked)) File.Move(unpacked, path, overwrite: true);
             else File.Delete(path);
         }
         // ponytail: a save of the old numbers between the files and these two lines would put them back; saves come every 5 minutes
         Stats = DnsStats.Load();
         server.Stats = Stats;
         Extra = HomeStats.Load();
+        var devicesSeen = ReadKnown(Path.Combine(from, "devices.json"));
         lock (known)
         {
             known.Clear();
-            foreach (var (key, k) in Read<Dictionary<string, Known>>(zip, "devices.json") ?? []) known[key] = k;
+            foreach (var (key, k) in devicesSeen) known[key] = k;
         }
         SaveKnown();
         queryLog.Clear();
         server.ClearLog();
         Directory.CreateDirectory(QueryLog.Folder);
-        foreach (var e in zip.Entries.Where(e => LogDay.IsMatch(e.FullName)))
-            e.ExtractToFile(Path.Combine(QueryLog.Folder, Path.GetFileName(e.FullName)), overwrite: true);
+        foreach (var day in Directory.EnumerateFiles(Path.Combine(from, "querylog")))
+            File.Move(day, Path.Combine(QueryLog.Folder, Path.GetFileName(day)), overwrite: true);
         QueryLog.Prune();
     }
 

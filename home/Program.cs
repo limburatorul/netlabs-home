@@ -106,6 +106,8 @@ app.Lifetime.ApplicationStarted.Register(() =>
     Console.WriteLine($"Net Labs Home {version}: the interface is on port {store.WebPort}; data in {Store.Folder}");
     if (store.NeedsSetup)
         Console.WriteLine($"Not set up yet. Open http://<this server's address>:{store.WebPort}/ and set its password.");
+    foreach (string left in Directory.GetFiles(Store.Folder, DnsFilter.BackupWork + "*")) File.Delete(left);
+    foreach (string left in Directory.GetDirectories(Store.Folder, DnsFilter.BackupWork + "*")) Directory.Delete(left, recursive: true);
     encrypted.Apply();
     _ = dhcp.Apply();
 });
@@ -645,6 +647,10 @@ api.MapPut("/upstreams", (UpstreamsRequest r) =>
 // backup's settings in place of these.
 // Nor the certificate's key, nor DHCP: that belongs to this server's network, and must not start on another's by a restore.
 string[] NotBackedUp = [nameof(Config.PasswordHash), nameof(Config.PasswordSalt), nameof(Config.PasswordIterations), nameof(Config.ApiKeys), nameof(Config.PausedUntil), nameof(Config.WebPort), nameof(Config.Encrypted), nameof(Config.Dhcp), nameof(Config.Notify), nameof(Config.SeenDevices), nameof(Config.SeenSince), nameof(Config.TotpSecret), nameof(Config.HttpsPort), nameof(Config.Follow), nameof(Config.Acme)];
+// The .zips are worked on in the data folder: the container has nowhere else to write (read_only), and the history is
+// unpacked where a move puts it in place. What a power cut left of one goes at the next start.
+string WorkPath() => Path.Combine(Store.Folder, DnsFilter.BackupWork + Guid.NewGuid().ToString("N"));
+FileStream WorkFile() => new(WorkPath(), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.DeleteOnClose);
 // With the history (?history=true) it is a .zip: the settings as backup.json, and the query log, the dashboard's
 // numbers and the devices seen, to move a server with its past.
 api.MapGet("/backup", (bool? history) =>
@@ -658,7 +664,7 @@ api.MapGet("/backup", (bool? history) =>
     if (history != true) return Results.File(Encoding.UTF8.GetBytes(settings), "application/json", file + ".json");
 
     // a month of queries can be hundreds of MB: made in a file, not in memory, deleted once sent
-    var temp = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.DeleteOnClose);
+    var temp = WorkFile();
     using (var zip = new ZipArchive(temp, ZipArchiveMode.Create, leaveOpen: true))
     {
         using (var w = new StreamWriter(zip.CreateEntry("backup.json").Open())) w.Write(settings);
@@ -684,12 +690,12 @@ async Task<IResult?> RestoreSettings(JsonObject? backup)
     return await dns.Restore(b) is { } problem ? Results.BadRequest(new { error = problem }) : null;
 }
 api.MapPost("/restore", async (JsonObject backup) => await RestoreSettings(backup) ?? Results.Ok(new { ok = true }));
-// A backup with the history, the .zip as it was downloaded: the settings first (nothing changes if they don't
-// read), then the history in place of this server's.
+// A backup with the history, the .zip as it was downloaded: all of it unpacked and read first (nothing changes if some
+// of it doesn't read), then the settings, then the history in place of this server's.
 api.MapPost("/restore/history", async (HttpContext ctx) =>
 {
     ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = 8L << 30;
-    using var temp = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.DeleteOnClose);
+    using var temp = WorkFile();
     await ctx.Request.Body.CopyToAsync(temp);
     temp.Position = 0;
     ZipArchive zip;
@@ -697,12 +703,18 @@ api.MapPost("/restore/history", async (HttpContext ctx) =>
     catch (InvalidDataException) { return Results.BadRequest(new { error = "That isn't a Net Labs Home backup." }); }
     using (zip)
     {
-        if (DnsFilter.HistoryProblem(zip) is { } problem) return Results.BadRequest(new { error = problem });
-        JsonObject? backup;
-        try { using var s = zip.GetEntry("backup.json")!.Open(); backup = JsonNode.Parse(s) as JsonObject; }
-        catch (Exception x) when (x is JsonException or InvalidDataException) { backup = null; }
-        if (await RestoreSettings(backup) is { } refused) return refused;
-        dns.RestoreHistory(zip);
+        string unpacked = WorkPath();
+        Directory.CreateDirectory(unpacked);
+        try
+        {
+            if (DnsFilter.UnpackHistory(zip, unpacked) is { } problem) return Results.BadRequest(new { error = problem });
+            JsonObject? backup;
+            try { backup = JsonNode.Parse(File.ReadAllBytes(Path.Combine(unpacked, "backup.json"))) as JsonObject; }
+            catch (JsonException) { backup = null; }
+            if (await RestoreSettings(backup) is { } refused) return refused;
+            dns.RestoreHistory(unpacked);
+        }
+        finally { Directory.Delete(unpacked, recursive: true); }
     }
     return Results.Ok(new { ok = true });
 });
