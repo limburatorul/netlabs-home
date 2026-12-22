@@ -45,8 +45,9 @@ if [ ${#rpms[@]} -gt 0 ] && command -v createrepo_c >/dev/null && command -v rpm
     R=$OUT/rpm; rm -rf "$R"
     for f in "${rpms[@]}"; do
         arch=$(rpm -qp --qf '%{ARCH}' "$f" 2>/dev/null)
+        # signed in dist/, before the copy: signing changes the file, and the release's one must be the one the index names
+        rpmsign --define "_gpg_name $KEY" --define "_gpg_digest_algo sha256" --addsign "$f" >/dev/null
         mkdir -p "$R/$arch"; cp "$f" "$R/$arch/"
-        rpmsign --define "_gpg_name $KEY" --define "_gpg_digest_algo sha256" --addsign "$R/$arch/$(basename "$f")" >/dev/null
     done
     for d in "$R"/*/; do
         createrepo_c -q "$d"
