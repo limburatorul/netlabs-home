@@ -8,6 +8,8 @@
 #>
 $ErrorActionPreference = 'Stop'
 $home_ = Split-Path $PSScriptRoot -Parent
+# Signs with the studio's certificate; a checkout without the tools folder beside it builds unsigned.
+$sign = "$(Split-Path (Split-Path $home_))\tools\sign.ps1"; if (Test-Path $sign) { . $sign } else { $innoSign = @(); function Set-Signature { } }
 $project = "$home_\NetLabsHome.csproj"
 $version = ([xml](Get-Content $project)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
 if (-not $version) { throw "No <Version> in $project" }
@@ -63,7 +65,8 @@ if ($LASTEXITCODE -ne 0) { throw 'publish failed (win-x64)' }
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
     Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'ISCC.exe not found - install Inno Setup 6' }
-& $iscc /Q "/DAppVersion=$version" "/DPublishDir=$out" "/DOutputDir=$dist" "$PSScriptRoot\windows\NetLabsHome.iss"
+Set-Signature "$out\*NetLabs*"
+& $iscc /Q @innoSign "/DAppVersion=$version" "/DPublishDir=$out" "/DOutputDir=$dist" "$PSScriptRoot\windows\NetLabsHome.iss"
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }
 $setup = "$dist\netlabs-home-$version-windows-x64-setup.exe"
 "{0}  {1:N1} MB" -f $setup, ((Get-Item $setup).Length / 1MB)

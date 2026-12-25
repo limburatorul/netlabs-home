@@ -13,6 +13,9 @@ using NetLabsHome;
 // Net Labs Home: the web interface and its API, on one port (3000 unless set), for the home network only.
 // --version prints the version; --selftest checks the logic that needs no network; --health asks the running server whether its page and its DNS answer (the Docker
 // image has no shell); "up" updates to the newest version, the way this copy was installed (Up.cs).
+// ASP.NET watches the folder it starts in, and all below it, for an appsettings.json nothing here uses. For a service on
+// Linux that folder is /: 49,560 folders walked before the page and the DNS answered, over a minute (measured).
+Environment.SetEnvironmentVariable("DOTNET_hostBuilder__reloadConfigOnChange", "false");
 Upstream.Recursor = Recursive.Ask;   // "recursive" is an upstream server here
 string version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
 if (args.Contains("--version")) { Console.WriteLine(version); return 0; }

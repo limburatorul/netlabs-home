@@ -11,6 +11,10 @@ static class SelfTest
         int failed = 0;
         void Check(bool ok, string what) { if (!ok) { failed++; Console.WriteLine("FAIL  " + what); } }
 
+        // The web server's settings file isn't watched for changes: a service starts in /, and the watch would cover the whole disk
+        var files = ((IConfigurationBuilder)WebApplication.CreateSlimBuilder().Configuration).Sources.OfType<Microsoft.Extensions.Configuration.Json.JsonConfigurationSource>().ToList();
+        Check(files.Count > 0 && files.All(f => !f.ReloadOnChange), "starting doesn't watch every folder under the one it starts in");
+
         // Hours: over midnight counts for the day it starts on. 30 Nov 2026 is a Monday.
         var night = new Hours { From = "22:00", To = "07:00", Days = [1] };
         Check(night.Covers(new DateTime(2026, 11, 30, 23, 0, 0)), "Monday 23:00 is in Monday's night");
