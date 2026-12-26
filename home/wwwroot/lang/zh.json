@@ -21,7 +21,8 @@
  "Restored, with the history. Lists not on this server yet are being downloaded.": "已连同历史还原。此服务器上还没有的列表正在下载。",
  "Restoring…": "正在还原…",
  "Sign-in": "登录",
- "The backup's history doesn't read.": "无法读取该备份的历史。",
+ "The backup's history doesn't read: the file is damaged.": "无法读取该备份的历史：文件已损坏。",
+ "The backup couldn't be unpacked here, and nothing was changed:": "无法在此处解压备份，未作任何更改：",
  "With the history, the file is a .zip that also holds the query log, the dashboard's numbers and the devices seen: restored on another server, they move with it.": "连同历史时，文件是一个 .zip，还包含查询日志、仪表板的数字和见过的设备：在另一台服务器上还原后，它们会一起迁移过去。",
  "· now in {0}": "· 现为 {0}",
  "(a second Net Labs Home, for when this one is down; empty: none)": "（第二台 Net Labs Home，在这台停机时使用；留空：不使用）",
@@ -763,5 +764,8 @@
  "Lines written for AdGuard or uBlock Origin work as they are, where the extension has the scriptlet they name; its options list the ones it doesn't have.": "为 AdGuard 或 uBlock Origin 编写的行可以原样使用，只要扩展包含其中指定的小脚本；扩展没有的会列在其选项中。",
  "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')": "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')",
  "Close": "关闭",
- "That code is a userscript (it has a ==UserScript== header), not a style: choose Script. Where it runs can stay empty: its own @match lines say.": "这段代码是用户脚本 (带有 ==UserScript== 头部)，不是样式：请选择“脚本”。“运行位置”可以留空：由它自己的 @match 行决定。"
+ "That code is a userscript (it has a ==UserScript== header), not a style: choose Script. Where it runs can stay empty: its own @match lines say.": "这段代码是用户脚本 (带有 ==UserScript== 头部)，不是样式：请选择“脚本”。“运行位置”可以留空：由它自己的 @match 行决定。",
+ "AI agents (MCP)": "AI 智能体 (MCP)",
+ "An agent like Claude can look into what happens on your network (the query log, the devices, the lists, your rules) and block what you ask it to: sites, services, devices. Make it a key of its own above. Whoever has the key can change what this page changes, until you remove it.": "Claude 等智能体可以查看您网络中发生的情况（查询日志、设备、列表、您的规则），并按您的要求阻止网站、服务和设备。请在上方为它单独创建一个密钥。在您删除该密钥之前，持有它的人可以更改此页面能更改的一切。",
+ "Give times like 2026-12-27T22:00.": "请按 2026-12-27T22:00 的格式提供时间。"
 }

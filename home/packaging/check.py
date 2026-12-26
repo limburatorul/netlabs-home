@@ -421,6 +421,23 @@ try:
     code, _, text = raw('/apple/' + away['token'])
     check(code == 200 and '/dns-query/' + away['token'] in text and 'Phone' in text, "a device's profile carries its token")
     check(raw('/apple/' + 'f' * 24)[0] == 404, 'a token that isn\'t one gets nothing')
+    # a device that gets no answer gets none over HTTPS or TLS either, nor on a connection it already had; asked from this machine's own address
+    import ssl
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(('192.0.2.1', 9)); own = s.getsockname()[0]; s.close()
+    q = struct.pack('>HHHHHH', 0, 0x0100, 1, 0, 0, 0) + b'\x0bdoubleclick\x03net\0' + struct.pack('>HH', 1, 1)
+    trust = ssl._create_unverified_context()
+    def over_https():
+        try: return urllib.request.urlopen(f'https://{own}:8443/dns-query?dns=' + base64.urlsafe_b64encode(q).decode().rstrip('='), context=trust).status
+        except urllib.error.HTTPError as e: return e.code
+    def over_tls(line):
+        line.sendall(struct.pack('>H', len(q)) + q)
+        try: return len(line.recv(4096)) > 0
+        except OSError: return False
+    line = trust.wrap_socket(socket.create_connection((own, 8853), 6), server_hostname='home.test')
+    check(over_https() == 200 and over_tls(line), 'a device at home is answered over HTTPS and TLS')
+    kept = call('GET', '/access'); call('PUT', '/access', {**kept, 'blocked': own})
+    check(over_https() == 403 and not over_tls(line), 'set to get no answer, it gets none there either')
+    call('PUT', '/access', kept); line.close()
     call('DELETE', '/encrypted/away/Phone')
     call('PUT', '/encrypted', {'enabled': False, 'certificate': '', 'key': '', 'tlsPort': 853, 'httpsPort': 443})
 except (FileNotFoundError, subprocess.CalledProcessError) as e:
@@ -434,6 +451,38 @@ check(call('GET', '/acme')['domain'] == '' and not call('GET', '/acme')['tokenSe
 
 # IPv6 starts off
 check(call('GET', '/ipv6')['on'] is False, 'IPv6 advertisements start off')
+
+# Claude's connector: what an agent needs to look into the network and to block (Mcp.cs)
+from concurrent.futures import ThreadPoolExecutor
+def tool(called, /, **given):
+    r = call('POST', '/mcp', {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': called, 'arguments': given}})['result']
+    text = r['content'][0]['text']
+    return ('refused: ' + text) if r['isError'] else json.loads(text)
+check('http' not in call('POST', '/mcp', {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}), 'the connector lists its tools')
+rules_before = tool('get_lists')['customRules']
+tool('add_custom_rules', rules=['||example.net^$client=127.0.0.9', '||mcp-no.example^$dnsrewrite=10.9.8.7'])
+check(ask('example.net', '127.0.0.9') == 'blocked' and ask('example.net') == 'answered', 'an agent blocks a name for one device only')
+check(ask('mcp-no.example', full=True) == ['10.9.8.7'], 'an agent has a name answered with an address')
+held = tool('get_lists')['customRules']
+check(str(tool('add_custom_rules', rules=['||fine.example^', '||bad.example^$ctag=x'])).startswith('refused') and tool('get_lists')['customRules'] == held, 'a rule the filter would skip is refused, and none is added')
+with ThreadPoolExecutor(8) as together: list(together.map(lambda i: tool('add_rule', domain=f'side{i}.example', action='block'), range(8)))
+check(all(f'||side{i}.example^' in tool('get_lists')['customRules'].split('\n') for i in range(8)), 'eight rules added side by side are all kept')
+log = tool('get_query_log', device='127.0.0.9')
+check(any(e['name'] == 'example.net' and e['blockedBy'] for e in log), 'the log has the device\'s blocked query')
+at = log[0]['time']
+check(all(e['time'] < at for e in tool('get_query_log', before=at, limit=1000)) and tool('get_query_log', since=at, device='127.0.0.9')[-1]['time'] == at, 'the log before a time it gave, and since it')
+check(tool('get_query_log', since='2099-01-01T00:00') == [] and str(tool('get_query_log', since='yesterday')).startswith('refused'), 'nothing since the future; a time that doesn\'t read is refused')
+access = call('GET', '/access')
+tool('block_device', device='192.168.77.9', blocked=True)
+check(call('GET', '/access') == {**access, 'blocked': (access['blocked'] + '\n192.168.77.9').strip()}, 'a device blocked, the rest of the access settings as they were')
+tool('block_device', device='192.168.77.9', blocked=False)
+check(call('GET', '/access') == access and str(tool('block_device', device='192.168.77.9', blocked=False)).startswith('refused'), 'and answered again; not twice')
+check(all(str(tool('block_device', device=d, blocked=True)).startswith('refused') for d in ('192.168.20', '127.0.0.1', '::ffff:192.168.1.5', 'tablet')), 'an address that means another device, or none, is refused')
+made = tool('create_profile', name='Agent')['id']
+tool('set_policy', profile=made, changes={'services': ['tiktok']}); tool('set_device_profile', device='127.0.0.10', profile=made)
+check(ask('www.tiktok.com', '127.0.0.10') == 'blocked' and ask('www.tiktok.com') != 'blocked', 'an agent makes a profile that blocks TikTok for its device')
+check(set(tool('get_settings')) == {'options', 'records', 'forwards', 'access'}, 'the settings read in one go')
+tool('set_device_profile', device='127.0.0.10'); call('DELETE', '/profiles/' + made); call('PUT', '/rules', {'text': rules_before})
 
 # AdGuard Home's settings brought over (last: it changes how blocked names are answered)
 check(call('POST', '/import/adguard', {'text': 'hello: there'}).get('http') == 400, 'a file that isn\'t AdGuard Home\'s is refused')

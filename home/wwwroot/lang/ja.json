@@ -21,7 +21,8 @@
  "Restored, with the history. Lists not on this server yet are being downloaded.": "履歴とともに復元しました。このサーバーにまだないリストをダウンロードしています。",
  "Restoring…": "復元しています…",
  "Sign-in": "サインイン",
- "The backup's history doesn't read.": "バックアップの履歴を読み取れません。",
+ "The backup's history doesn't read: the file is damaged.": "バックアップの履歴を読み取れません。ファイルが破損しています。",
+ "The backup couldn't be unpacked here, and nothing was changed:": "バックアップをここで展開できませんでした。何も変更されていません:",
  "With the history, the file is a .zip that also holds the query log, the dashboard's numbers and the devices seen: restored on another server, they move with it.": "履歴付きの場合、ファイルは .zip になり、クエリ ログ、ダッシュボードの数値、検出したデバイスも含まれます。別のサーバーで復元すると、それらも一緒に移行されます。",
  "· now in {0}": "· 現在: {0}",
  "(a second Net Labs Home, for when this one is down; empty: none)": "(この Net Labs Home が停止したときのための 2 台目の Net Labs Home。空欄: なし)",
@@ -763,5 +764,8 @@
  "Lines written for AdGuard or uBlock Origin work as they are, where the extension has the scriptlet they name; its options list the ones it doesn't have.": "AdGuard や uBlock Origin 用に書かれた行は、その行が指定するスクリプトレットが拡張機能にあれば、そのまま動作します。ないものは拡張機能のオプションに一覧表示されます。",
  "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')": "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')",
  "Close": "閉じる",
- "That code is a userscript (it has a ==UserScript== header), not a style: choose Script. Where it runs can stay empty: its own @match lines say.": "このコードはスタイルではなくユーザースクリプトです (==UserScript== ヘッダーがあります)。「スクリプト」を選んでください。「実行する場所」は空のままでかまいません: スクリプト自身の @match 行で決まります。"
+ "That code is a userscript (it has a ==UserScript== header), not a style: choose Script. Where it runs can stay empty: its own @match lines say.": "このコードはスタイルではなくユーザースクリプトです (==UserScript== ヘッダーがあります)。「スクリプト」を選んでください。「実行する場所」は空のままでかまいません: スクリプト自身の @match 行で決まります。",
+ "AI agents (MCP)": "AI エージェント (MCP)",
+ "An agent like Claude can look into what happens on your network (the query log, the devices, the lists, your rules) and block what you ask it to: sites, services, devices. Make it a key of its own above. Whoever has the key can change what this page changes, until you remove it.": "Claude などのエージェントは、ネットワークで起きていること (クエリ ログ、デバイス、リスト、ユーザーの規則) を調べ、頼まれたサイト、サービス、デバイスをブロックできます。上で専用のキーを作成してください。キーを持つ人は、キーが削除されるまで、このページで変更できることをすべて変更できます。",
+ "Give times like 2026-12-27T22:00.": "時刻は 2026-12-27T22:00 のように指定してください。"
 }

@@ -21,7 +21,8 @@
  "Restored, with the history. Lists not on this server yet are being downloaded.": "Восстановлено вместе с историей. Списки, которых еще нет на этом сервере, загружаются.",
  "Restoring…": "Восстановление…",
  "Sign-in": "Вход",
- "The backup's history doesn't read.": "История в резервной копии не читается.",
+ "The backup's history doesn't read: the file is damaged.": "История в резервной копии не читается: файл поврежден.",
+ "The backup couldn't be unpacked here, and nothing was changed:": "Не удалось распаковать резервную копию, ничего не изменено:",
  "With the history, the file is a .zip that also holds the query log, the dashboard's numbers and the devices seen: restored on another server, they move with it.": "С историей файл становится архивом .zip, в котором также есть журнал запросов, числа панели и замеченные устройства: при восстановлении на другом сервере они переносятся вместе с ним.",
  "· now in {0}": "· сейчас: {0}",
  "(a second Net Labs Home, for when this one is down; empty: none)": "(второй Net Labs Home на случай, когда этот не работает; пусто: нет)",
@@ -763,5 +764,8 @@
  "Lines written for AdGuard or uBlock Origin work as they are, where the extension has the scriptlet they name; its options list the ones it doesn't have.": "Строки, написанные для AdGuard или uBlock Origin, работают без изменений, если в расширении есть названный в них скриптлет; те, которых нет, перечислены в его параметрах.",
  "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')": "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')",
  "Close": "Закрыть",
- "That code is a userscript (it has a ==UserScript== header), not a style: choose Script. Where it runs can stay empty: its own @match lines say.": "Этот код — пользовательский скрипт (в нём есть заголовок ==UserScript==), а не стиль: выберите «Скрипт». Поле «Где выполняется» можно оставить пустым: это задают его собственные строки @match."
+ "That code is a userscript (it has a ==UserScript== header), not a style: choose Script. Where it runs can stay empty: its own @match lines say.": "Этот код — пользовательский скрипт (в нём есть заголовок ==UserScript==), а не стиль: выберите «Скрипт». Поле «Где выполняется» можно оставить пустым: это задают его собственные строки @match.",
+ "AI agents (MCP)": "ИИ-агенты (MCP)",
+ "An agent like Claude can look into what happens on your network (the query log, the devices, the lists, your rules) and block what you ask it to: sites, services, devices. Make it a key of its own above. Whoever has the key can change what this page changes, until you remove it.": "Агент, например Claude, может посмотреть, что происходит в вашей сети (журнал запросов, устройства, списки, ваши правила), и заблокировать то, что вы попросите: сайты, службы, устройства. Создайте для него выше отдельный ключ. Тот, у кого есть ключ, может изменить всё, что меняется на этой странице, пока вы его не удалите.",
+ "Give times like 2026-12-27T22:00.": "Укажите время в виде 2026-12-27T22:00."
 }

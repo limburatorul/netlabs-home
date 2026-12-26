@@ -21,7 +21,8 @@
  "Restored, with the history. Lists not on this server yet are being downloaded.": "Geçmişle birlikte geri yüklendi. Bu sunucuda henüz olmayan listeler indiriliyor.",
  "Restoring…": "Geri yükleniyor…",
  "Sign-in": "Oturum açma",
- "The backup's history doesn't read.": "Yedeğin geçmişi okunamıyor.",
+ "The backup's history doesn't read: the file is damaged.": "Yedeğin geçmişi okunamıyor: dosya bozuk.",
+ "The backup couldn't be unpacked here, and nothing was changed:": "Yedek burada açılamadı ve hiçbir şey değiştirilmedi:",
  "With the history, the file is a .zip that also holds the query log, the dashboard's numbers and the devices seen: restored on another server, they move with it.": "Geçmişle birlikte dosya, sorgu günlüğünü, gösterge panelinin sayılarını ve görülen cihazları da içeren bir .zip olur: başka bir sunucuda geri yüklendiğinde onlar da taşınır.",
  "· now in {0}": "· şimdi {0} içinde",
  "(a second Net Labs Home, for when this one is down; empty: none)": "(ikinci bir Net Labs Home; bu çalışmadığında devreye girer; boş: yok)",
@@ -763,5 +764,8 @@
  "Lines written for AdGuard or uBlock Origin work as they are, where the extension has the scriptlet they name; its options list the ones it doesn't have.": "AdGuard veya uBlock Origin için yazılmış satırlar, uzantıda adını verdikleri scriptlet varsa olduğu gibi çalışır; uzantı, sahip olmadıklarını seçeneklerinde listeler.",
  "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')": "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')",
  "Close": "Kapat",
- "That code is a userscript (it has a ==UserScript== header), not a style: choose Script. Where it runs can stay empty: its own @match lines say.": "Bu kod bir stil değil, kullanıcı betiği (==UserScript== başlığı var): Betik’i seçin. “Nerede çalışır” boş kalabilir: bunu kendi @match satırları söyler."
+ "That code is a userscript (it has a ==UserScript== header), not a style: choose Script. Where it runs can stay empty: its own @match lines say.": "Bu kod bir stil değil, kullanıcı betiği (==UserScript== başlığı var): Betik’i seçin. “Nerede çalışır” boş kalabilir: bunu kendi @match satırları söyler.",
+ "AI agents (MCP)": "Yapay zekâ aracıları (MCP)",
+ "An agent like Claude can look into what happens on your network (the query log, the devices, the lists, your rules) and block what you ask it to: sites, services, devices. Make it a key of its own above. Whoever has the key can change what this page changes, until you remove it.": "Claude gibi bir aracı, ağınızda olanları (sorgu günlüğü, cihazlar, listeler, kurallarınız) inceleyebilir ve istediğiniz siteleri, hizmetleri, cihazları engelleyebilir. Yukarıda ona ait bir anahtar oluşturun. Anahtara sahip olan, siz anahtarı kaldırana kadar bu sayfanın değiştirdiği her şeyi değiştirebilir.",
+ "Give times like 2026-12-27T22:00.": "Saatleri 2026-12-27T22:00 biçiminde verin."
 }

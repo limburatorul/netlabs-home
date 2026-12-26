@@ -171,6 +171,10 @@ static class SelfTest
         Check(scoped.Decide("e.example", "A", null, () => null)?.Rewrite?.Rcode == NetLabs.DnsPacket.NxDomain && scoped.Decide("g.example", "A", null, () => null)?.Rewrite?.Target == "target.example", "the long forms: no such name, an alias");
         Check(scoped.Decide("f.example", "A", far, () => null) is not null && scoped.Decide("f.example", "A", guest, () => null) is null, "all but a range");
 
+        // What the MCP tool takes as a rule: only what the filter reads, or the agent believes it blocked something
+        Check(new[] { "||a.example^", "@@||a.example^$important", "|a.example^", "0.0.0.0 a.example", "0.0.0.0" + (char)9 + "a.example", "/^ads?[0-9]/", "||a*.example^", "||a.example^$client=192.168.1.20", "||a.example^$dnsrewrite=NXDOMAIN;;" }.All(Mcp.Reads), "the rules the filter reads are taken");
+        Check(!new[] { "", "! a note", "# a note", "||a.example^$ctag=x", "a.example##.banner", "/[/", "||a.example^"  + (char)10 + "||b.example^", "not a rule" }.Any(Mcp.Reads), "those it would skip are refused");
+
         // The second step of signing in: RFC 6238's own numbers (the secret "12345678901234567890")
         const string Rfc = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
         Check(Store.TotpCode(Rfc, DateTime.UnixEpoch.AddSeconds(59)) == "287082" && Store.TotpCode(Rfc, DateTime.UnixEpoch.AddSeconds(1111111109)) == "081804", "the codes of RFC 6238");

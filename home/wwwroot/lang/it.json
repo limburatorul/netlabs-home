@@ -21,7 +21,8 @@
  "Restored, with the history. Lists not on this server yet are being downloaded.": "Ripristinato, con la cronologia. Gli elenchi non ancora presenti su questo server sono in download.",
  "Restoring…": "Ripristino…",
  "Sign-in": "Accesso",
- "The backup's history doesn't read.": "La cronologia del backup non è leggibile.",
+ "The backup's history doesn't read: the file is damaged.": "La cronologia del backup non è leggibile: il file è danneggiato.",
+ "The backup couldn't be unpacked here, and nothing was changed:": "Non è stato possibile estrarre il backup qui e nulla è stato modificato:",
  "With the history, the file is a .zip that also holds the query log, the dashboard's numbers and the devices seen: restored on another server, they move with it.": "Con la cronologia, il file è un .zip che contiene anche il registro delle query, i numeri della dashboard e i dispositivi visti: ripristinati su un altro server, si spostano con esso.",
  "· now in {0}": "· ora in {0}",
  "(a second Net Labs Home, for when this one is down; empty: none)": "(un secondo Net Labs Home, per quando questo non funziona; vuoto: nessuno)",
@@ -763,5 +764,8 @@
  "Lines written for AdGuard or uBlock Origin work as they are, where the extension has the scriptlet they name; its options list the ones it doesn't have.": "Le righe scritte per AdGuard o uBlock Origin funzionano così come sono, quando l’estensione ha lo scriptlet che nominano; nelle sue opzioni elenca quelli che non ha.",
  "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')": "example.com#%#//scriptlet('set-constant', 'adsEnabled', 'false')",
  "Close": "Chiudi",
- "That code is a userscript (it has a ==UserScript== header), not a style: choose Script. Where it runs can stay empty: its own @match lines say.": "Quel codice è uno userscript (ha un’intestazione ==UserScript==), non uno stile: scegli Script. «Dove viene eseguito» può restare vuoto: lo dicono le sue righe @match."
+ "That code is a userscript (it has a ==UserScript== header), not a style: choose Script. Where it runs can stay empty: its own @match lines say.": "Quel codice è uno userscript (ha un’intestazione ==UserScript==), non uno stile: scegli Script. «Dove viene eseguito» può restare vuoto: lo dicono le sue righe @match.",
+ "AI agents (MCP)": "Agenti IA (MCP)",
+ "An agent like Claude can look into what happens on your network (the query log, the devices, the lists, your rules) and block what you ask it to: sites, services, devices. Make it a key of its own above. Whoever has the key can change what this page changes, until you remove it.": "Un agente come Claude può esaminare ciò che accade nella rete (il registro delle query, i dispositivi, gli elenchi, le tue regole) e bloccare ciò che gli chiedi: siti, servizi, dispositivi. Crea qui sopra una chiave solo per lui. Chi ha la chiave può modificare tutto ciò che modifica questa pagina, finché non la rimuovi.",
+ "Give times like 2026-12-27T22:00.": "Indica gli orari così: 2026-12-27T22:00."
 }

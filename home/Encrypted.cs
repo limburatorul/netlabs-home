@@ -158,12 +158,12 @@ public sealed class EncryptedDns(Store store, DnsFilter dns, BlockPage page) : I
 
     /// <summary>
     /// Who may ask: anyone with a device's token (it then keeps its profile's settings wherever it is), or the home
-    /// network, as for plain DNS. Allowed, and the profile the token names.
+    /// network, as for plain DNS; but not a device set to get no answer. Allowed, and the profile the token names.
     /// </summary>
     (bool Allowed, string? Profile) Who(IPAddress from, string? token)
     {
         var device = AwayOf(token);
-        return (device is not null || store.Allows(from), device?.Profile);
+        return ((device is not null || store.Allows(from)) && !store.Refuses(from), device?.Profile);
     }
 
     /// <summary>The device away from home this token is for, or null.</summary>
@@ -251,7 +251,7 @@ public sealed class EncryptedDns(Store store, DnsFilter dns, BlockPage page) : I
                     {
                         using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
                         idle.CancelAfter(Idle);
-                        if (await DnsServer.ReadFramed(ssl, idle.Token) is not { } query) break;
+                        if (await DnsServer.ReadFramed(ssl, idle.Token) is not { } query || store.Refuses(from)) break;   // blocked meanwhile: a phone keeps its connection open
                         DnsFilter.AwayProfile.Value = profile;
                         if (await dns.Server.Resolve(query, from) is { } answer) await DnsServer.WriteFramed(ssl, answer, idle.Token);
                     }

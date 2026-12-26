@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO.Compression;
 using System.Net;
 using System.Reflection;
@@ -337,10 +338,17 @@ api.MapGet("/summary", (int? days) =>
 });
 
 // The query log, newest first: the last 1000 from memory, then the 30 days on disk.
-api.MapGet("/log", (int? limit, bool? blocked, string? search, string? client) =>
+api.MapGet("/log", (int? limit, bool? blocked, string? search, string? client, string? since, string? before) =>
 {
+    // times as text: the framework's own reading takes one with an offset, as the log gives them, to UTC
+    // ponytail: the server's clock time, so the hour that comes twice in autumn can lose lines at a boundary; the log kept in UTC if it matters
+    DateTime from = DateTime.MinValue, until = DateTime.MaxValue;
+    if ((!string.IsNullOrEmpty(since) && !DateTime.TryParse(since, CultureInfo.InvariantCulture, out from)) || (!string.IsNullOrEmpty(before) && !DateTime.TryParse(before, CultureInfo.InvariantCulture, out until)))
+        return Results.BadRequest(new { error = "Give times like 2026-12-27T22:00." });
     var recent = dns.Server.Log().Select(QueryLog.Line.Of).ToList();
-    return Results.Ok(recent.Concat(QueryLog.Older(recent.Count > 0 ? recent[^1].t : DateTime.Now))
+    var oldest = recent.Count > 0 ? recent[^1].t : DateTime.Now;
+    return Results.Ok(recent.Where(e => e.t < until).Concat(QueryLog.Older(oldest < until ? oldest : until))
+        .TakeWhile(e => e.t >= from)
         .Where(e => blocked != true || e.b is not null)
         .Where(e => string.IsNullOrEmpty(search) || e.n.Contains(search, StringComparison.OrdinalIgnoreCase))
         .Where(e => string.IsNullOrEmpty(client) || e.c == client)
