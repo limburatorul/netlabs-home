@@ -116,6 +116,13 @@ static class SelfTest
         cache.ServeStale = false;
         Check(cache.Get(question, "www.site.test", question.Length, 4096, out _) is null, "without the option it is gone");
 
+        // "no such name" with a zone that says to keep it for half an hour: a name made meanwhile must not wait that long
+        byte[] none = [.. question, 0xC0, 16, 0, 6, 0, 1, 0, 0, 7, 8, 0, 22, 0, 0, .. new byte[16], 0, 0, 7, 8];
+        none[2] = 0x81; none[3] = 0x83; none[9] = 1;   // one record in the authority section: the zone's SOA, 1800 seconds twice
+        cache.Put(question, "www.site.test", question.Length, none);
+        Check(cache.Get(question, "www.site.test", question.Length, 4096, out _) is { } kept && (kept[3] & 0x0F) == 3 && kept[question.Length + 8] == 0 && kept[question.Length + 9] is > 50 and <= 60
+            && none[question.Length + 8] == 0 && none[question.Length + 9] == 60, "\"no such name\" is kept a minute at most, here and by whoever asked");
+
         // DHCP: two addresses to give, one fixed
         var net = new Dhcp.Net(IPAddress.Parse("192.168.1.2"), IPAddress.Parse("255.255.255.0"), IPAddress.Parse("192.168.1.1"),
             Dhcp.Number(IPAddress.Parse("192.168.1.100")), Dhcp.Number(IPAddress.Parse("192.168.1.101")),

@@ -14,6 +14,11 @@ public sealed class DnsCache
     const long MaxBytes = 4 << 20;   // AdGuard Home's default size
     const uint MaxTtl = 86400;
     /// <summary>
+    /// "No such name" holds a minute at most, whatever the zone says (half an hour at Cloudflare): a name asked just
+    /// before it was made would stay missing all that time.
+    /// </summary>
+    const uint MaxNoSuchName = 60;
+    /// <summary>
     /// An answer past its time is still given, for up to 12 hours more, and marked stale so the server asks again behind
     /// it (Net Labs Home's "answers kept while they are renewed"): no wait for a name asked once an hour.
     /// </summary>
@@ -48,7 +53,7 @@ public sealed class DnsCache
         long age = (Environment.TickCount64 - e.Stored) / 1000;
         if (age >= e.Ttl)
         {
-            if (!staleToo || age >= e.Ttl + StaleFor)
+            if (!staleToo || age >= e.Ttl + StaleFor || (e.Answer[3] & 0x0F) == 3)   // a late "no such name" may be a name that is there by now
             {
                 // kept for the stale window even when this asker doesn't take stale answers: another may
                 if (age >= e.Ttl + (ServeStale ? StaleFor : 0) && entries.TryRemove(new(key, e))) Interlocked.Add(ref bytes, -e.Answer.Length);
@@ -85,6 +90,8 @@ public sealed class DnsCache
             uint t = BinaryPrimitives.ReadUInt32BigEndian(answer.AsSpan(r.TtlAt));
             // "No such name" and "no records of that type" hold as long as the zone's SOA says (RFC 2308).
             if (r.Type == 6 && r.DataLength >= 20) t = Math.Min(t, BinaryPrimitives.ReadUInt32BigEndian(answer.AsSpan(r.DataAt + r.DataLength - 4)));
+            if (rcode == 3 && t > MaxNoSuchName)   // written in the answer too, so Windows and the browsers ask again as soon
+                BinaryPrimitives.WriteUInt32BigEndian(answer.AsSpan(r.TtlAt), t = MaxNoSuchName);
             ttl = Math.Min(ttl, t);
             at.Add(r.TtlAt);
         }
